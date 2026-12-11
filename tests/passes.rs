@@ -1,0 +1,99 @@
+use ml_compiler::{CompileConfig, DecisionOutcome, Graph, Op, compile};
+
+fn compile_graph(graph: &Graph) -> ml_compiler::Compilation {
+    compile(graph, &CompileConfig::new()).unwrap()
+}
+
+#[test]
+fn canonicalization_removes_noop_layout_operations() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [2]);
+    let y = x.reshape([2]).transpose(&[0]).broadcast_to([2]);
+    graph.output("y", &y);
+
+    let compilation = compile_graph(&graph);
+    assert_eq!(compilation.ir().nodes().len(), 1);
+    assert!(matches!(compilation.ir().nodes()[0].op, Op::Input { .. }));
+
+    let report = &compilation.reports()[0];
+    assert_eq!(report.contract().name, "canonicalization");
+    assert_eq!(report.decisions().len(), 3);
+    assert!(
+        report
+            .decisions()
+            .iter()
+            .all(|decision| decision.outcome() == DecisionOutcome::AppliedCanonicalization)
+    );
+}
+
+#[test]
+fn canonicalization_sorts_reduction_axes() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [2, 3]);
+    let y = x.mean_axes(&[1, 0]);
+    graph.output("y", &y);
+
+    let compilation = compile_graph(&graph);
+    let reduce = compilation
+        .ir()
+        .nodes()
+        .iter()
+        .find_map(|node| match &node.op {
+            Op::Reduce { axes, .. } => Some(axes.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(reduce, vec![0, 1]);
+}
+
+#[test]
+fn algebraic_simplification_removes_redundant_casts() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [2]);
+    let y = x.cast::<f32>();
+    graph.output("y", &y);
+
+    let compilation = compile_graph(&graph);
+    assert_eq!(compilation.ir().nodes().len(), 1);
+    assert_eq!(
+        compilation
+            .reports()
+            .iter()
+            .map(|report| report.contract().name)
+            .collect::<Vec<_>>(),
+        vec!["canonicalization", "algebraic-simplification"]
+    );
+    assert_eq!(compilation.reports()[1].decisions().len(), 1);
+}
+
+#[test]
+fn user_directives_preserve_noop_operations() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [2]);
+    let y = x.reshape([2]).deterministic();
+    graph.output("y", &y);
+
+    let compilation = compile_graph(&graph);
+    assert_eq!(compilation.ir().nodes().len(), 2);
+    assert!(
+        compilation
+            .ir()
+            .nodes()
+            .iter()
+            .any(|node| matches!(node.op, Op::Reshape { .. }))
+    );
+}
+
+#[test]
+fn canonicalization_output_is_stable_and_deterministic() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [2]);
+    let y = x.reshape([2]).cast::<f32>();
+    graph.output("y", &y);
+    let config = CompileConfig::new();
+
+    let first = compile(&graph, &config).unwrap();
+    let second = compile(&graph, &config).unwrap();
+    assert_eq!(first, second);
+    assert_eq!(first.ir().nodes().len(), 1);
+}

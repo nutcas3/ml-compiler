@@ -35,7 +35,14 @@ fn compilation_is_deterministic_for_identical_input_and_config() {
     let first = compile(&graph, &config).unwrap();
     let second = compile(&graph, &config).unwrap();
     assert_eq!(first, second);
-    assert!(first.reports().is_empty());
+    assert_eq!(
+        first
+            .reports()
+            .iter()
+            .map(|report| report.contract().name)
+            .collect::<Vec<_>>(),
+        vec!["canonicalization", "algebraic-simplification"]
+    );
 }
 
 #[test]

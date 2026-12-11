@@ -1,6 +1,9 @@
 use crate::dsl::validation::validate_graph_parts;
 use crate::ir::{CompilerIr, Diagnostic, ValidationError};
-use crate::passes::{PassContract, PassReport};
+use crate::passes::{
+    PassContract, PassReport, algebraic::AlgebraicSimplification,
+    canonicalization::Canonicalization,
+};
 
 pub(crate) trait Pass {
     fn contract(&self) -> PassContract;
@@ -21,7 +24,13 @@ impl PassManager {
     }
 
     pub(crate) fn phase2(validate_after_passes: bool) -> Self {
-        Self::new(Vec::new(), validate_after_passes)
+        Self::new(
+            vec![
+                Box::new(Canonicalization),
+                Box::new(AlgebraicSimplification),
+            ],
+            validate_after_passes,
+        )
     }
 
     pub(crate) fn run(&self, ir: &mut CompilerIr) -> Result<Vec<PassReport>, ValidationError> {

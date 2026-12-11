@@ -189,3 +189,23 @@ impl Op {
         }
     }
 }
+
+impl Op {
+    pub(crate) fn map_operands(&mut self, mut map: impl FnMut(NodeId) -> NodeId) {
+        match self {
+            Op::Input { .. } => {}
+            Op::Unary { input, .. }
+            | Op::BroadcastTo { input, .. }
+            | Op::Reshape { input, .. }
+            | Op::Transpose { input, .. }
+            | Op::Reduce { input, .. }
+            | Op::Cast { input, .. } => {
+                *input = map(*input);
+            }
+            Op::Binary { lhs, rhs, .. } | Op::Matmul { lhs, rhs } => {
+                *lhs = map(*lhs);
+                *rhs = map(*rhs);
+            }
+        }
+    }
+}
