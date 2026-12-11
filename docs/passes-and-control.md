@@ -2,7 +2,7 @@
 
 This document defines the compiler's pass architecture and user-control model. The central goal is to make optimization decisions deterministic, inspectable, and overrideable.
 
-This document is architectural only. No pass infrastructure is implemented yet.
+This document is architectural, but its initial pass-manager, directive, fusion-analysis, and scheduling-metadata portions are now implemented. IR snapshots, timing metrics, hardware resource modeling, and backend lowering remain design work.
 
 ## Problem Statement
 

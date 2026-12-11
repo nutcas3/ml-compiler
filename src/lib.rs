@@ -1,9 +1,10 @@
 //! A correctness-first machine-learning compiler core.
 //!
 //! The crate currently provides a small embedded Rust DSL, a deterministic
-//! arena-based tensor IR, validation diagnostics, and a CPU reference
-//! interpreter. CUDA code generation and optimization scheduling are designed
-//! in the project documentation but are not implemented yet.
+//! arena-based tensor IR, validation diagnostics, a CPU reference interpreter,
+//! deterministic optimization passes, explicit fusion regions, and initial
+//! schedule metadata. CUDA code generation is designed in the project
+//! documentation but is not implemented yet.
 //!
 //! # Example
 //!

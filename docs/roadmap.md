@@ -2,7 +2,7 @@
 
 This roadmap sequences the compiler from architecture documentation to a small correctness-first implementation and then to CUDA execution, benchmarking, and optional agentic optimization.
 
-**Phase 0: architecture only** is complete. **Phase 1: minimal compiler core** now has an initial correctness-first implementation. The next planned phase is **Phase 2: deterministic optimization and scheduling**.
+**Phase 0: architecture only**, **Phase 1: minimal compiler core**, and an initial **Phase 2: deterministic optimization and scheduling** implementation are complete. The next planned phase is **Phase 3: CUDA C++ code generation**.
 
 ## Phase 0 — Architecture Only
 
@@ -85,6 +85,8 @@ Represent and interpret a small dense neural-network-style computation graph in 
 7. Tests cover valid and invalid shape relationships.
 
 ## Phase 2 — Deterministic Optimization and Scheduling
+
+**Status: initial implementation complete.** The compiler now has deterministic pass ordering, pass contracts, validation hooks, structured reports, canonicalization, conservative simplification, dead-code elimination, directive resolution, simple linear elementwise fusion regions, and initial schedule metadata. Fusion remains intentionally conservative, hardware resource validation is minimal, and schedules are metadata rather than executable GPU lowering.
 
 ### Goal
 

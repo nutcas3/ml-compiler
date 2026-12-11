@@ -2,7 +2,7 @@
 
 The frontend is a Rust-native embedded DSL for constructing machine-learning computation graphs. It is intentionally small: its job is to construct high-level tensor IR with types, shapes, provenance, and user directives. It is not intended to clone PyTorch or JAX.
 
-This document defines the intended design only. It is not implemented yet.
+This document defines the intended design. The initial builder API, typed tensor handles, validation, provenance, and user directives are implemented; broader operations and external-kernel metadata remain design work.
 
 ## Design Goals
 

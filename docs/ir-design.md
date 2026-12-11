@@ -2,7 +2,7 @@
 
 The compiler uses a multi-level intermediate representation. The central design rule is that **computation semantics and execution schedule are separate**.
 
-This document defines the intended IR architecture only. It is not implemented yet.
+This document defines the intended IR architecture. The high-level tensor IR and initial fusion/schedule metadata are implemented; GPU kernel IR and serialization remain design work.
 
 ## IR Layers
 
