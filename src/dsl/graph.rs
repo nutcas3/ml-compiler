@@ -1,15 +1,17 @@
 use crate::dsl::{DtypeOf, Tensor, provenance::provenance, validation::validate_nodes};
 use crate::ir::{
-    Diagnostic, Dim, IntoShape, Node, NodeId, Op, Provenance, TensorType, ValidationError,
+    Diagnostic, Dim, Directive, IntoShape, Node, NodeId, Op, Provenance, TensorType,
+    ValidationError,
 };
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 #[derive(Debug)]
 struct GraphData {
     nodes: Vec<Node>,
     outputs: Vec<(String, NodeId)>,
+    directives: BTreeMap<NodeId, Vec<Directive>>,
 }
 
 /// A builder and arena owner for a tensor computation graph.
@@ -30,6 +32,7 @@ impl Graph {
             inner: Rc::new(RefCell::new(GraphData {
                 nodes: Vec::new(),
                 outputs: Vec::new(),
+                directives: BTreeMap::new(),
             })),
         }
     }
@@ -86,6 +89,12 @@ impl Graph {
         self.inner.borrow().outputs.clone()
     }
 
+    /// Returns user directives attached to graph nodes in deterministic node order.
+    #[must_use]
+    pub fn directives(&self) -> BTreeMap<NodeId, Vec<Directive>> {
+        self.inner.borrow().directives.clone()
+    }
+
     pub(crate) fn shares_arena(&self, other: &Self) -> bool {
         Rc::ptr_eq(&self.inner, &other.inner)
     }
@@ -96,6 +105,15 @@ impl Graph {
 
     pub(crate) fn type_of(&self, id: NodeId) -> TensorType {
         self.inner.borrow().nodes[id.index()].ty.clone()
+    }
+
+    pub(crate) fn add_directive(&self, id: NodeId, directive: Directive) {
+        self.inner
+            .borrow_mut()
+            .directives
+            .entry(id)
+            .or_default()
+            .push(directive);
     }
 
     pub(crate) fn add_node(&self, op: Op, ty: TensorType, prov: Provenance) -> NodeId {

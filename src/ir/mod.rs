@@ -1,5 +1,6 @@
 mod diagnostic;
 mod dim;
+mod directive;
 mod dtype;
 mod id;
 mod node;
@@ -9,6 +10,7 @@ mod tensor_type;
 
 pub use diagnostic::{Diagnostic, Severity, ValidationError};
 pub use dim::{Dim, IntoShape};
+pub use directive::{Directive, MemorySpace};
 pub use dtype::DType;
 pub use id::NodeId;
 pub use node::{Node, Provenance};

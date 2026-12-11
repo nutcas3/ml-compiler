@@ -41,6 +41,6 @@ mod ir;
 pub use dsl::{DtypeOf, Graph, Tensor};
 pub use interp::{InterpretError, RuntimeError, TensorData, TensorDataError, Value, interpret};
 pub use ir::{
-    BinaryOp, DType, Diagnostic, Dim, IntoShape, Node, NodeId, Op, Provenance, ReduceOp, Severity,
-    TensorType, UnaryOp, ValidationError,
+    BinaryOp, DType, Diagnostic, Dim, Directive, IntoShape, MemorySpace, Node, NodeId, Op,
+    Provenance, ReduceOp, Severity, TensorType, UnaryOp, ValidationError,
 };
