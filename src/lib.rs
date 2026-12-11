@@ -44,8 +44,9 @@ pub use compiler::{Compilation, CompileConfig, CompileError, compile};
 pub use dsl::{DtypeOf, Graph, Tensor};
 pub use interp::{InterpretError, RuntimeError, TensorData, TensorDataError, Value, interpret};
 pub use ir::{
-    BinaryOp, CompilerIr, DType, Diagnostic, Dim, Directive, FusionKind, FusionRegion, IntoShape,
-    MemorySpace, Node, NodeId, Op, Provenance, ReduceOp, RegionId, Severity, TensorType, UnaryOp,
+    BinaryOp, BoundaryHandling, CompilerIr, DType, Diagnostic, Dim, Directive, FusionKind,
+    FusionRegion, IntoShape, MemorySpace, Node, NodeId, Op, Provenance, ReduceOp, RegionId,
+    Schedule, ScheduleId, ScheduleTarget, Severity, Synchronization, TensorType, UnaryOp,
     ValidationError,
 };
 

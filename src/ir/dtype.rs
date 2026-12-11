@@ -18,6 +18,15 @@ impl DType {
         matches!(self, DType::F32 | DType::I32)
     }
 
+    /// Returns the storage width of one element in bytes.
+    #[must_use]
+    pub fn size_in_bytes(self) -> usize {
+        match self {
+            DType::F32 | DType::I32 => 4,
+            DType::Bool => 1,
+        }
+    }
+
     /// Returns whether this is a floating-point dtype.
     #[must_use]
     pub fn is_float(self) -> bool {

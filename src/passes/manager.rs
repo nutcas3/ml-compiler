@@ -3,7 +3,7 @@ use crate::ir::{CompilerIr, Diagnostic, ValidationError};
 use crate::passes::{
     PassContract, PassReport, algebraic::AlgebraicSimplification,
     canonicalization::Canonicalization, dce::DeadCodeElimination, directives::DirectiveResolution,
-    fusion::FusionAnalysis,
+    fusion::FusionAnalysis, schedule::ScheduleAnalysis,
 };
 
 pub(crate) trait Pass {
@@ -32,6 +32,7 @@ impl PassManager {
                 Box::new(DirectiveResolution),
                 Box::new(DeadCodeElimination),
                 Box::new(FusionAnalysis),
+                Box::new(ScheduleAnalysis),
             ],
             validate_after_passes,
         )

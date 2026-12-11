@@ -7,6 +7,7 @@ pub(crate) mod fusion;
 pub(crate) mod manager;
 mod report;
 pub(crate) mod rewrite;
+pub(crate) mod schedule;
 
 pub use contract::{IrLayer, PassContract};
 pub use report::{DecisionOutcome, PassReport, TransformationDecision};

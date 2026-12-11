@@ -35,6 +35,7 @@ impl Pass for FusionAnalysis {
 
     fn run(&self, ir: &mut CompilerIr, report: &mut PassReport) -> Result<(), Vec<Diagnostic>> {
         ir.fusion_regions.clear();
+        ir.schedules.clear();
         let consumers = build_consumers(ir);
         report_rejected_elementwise_edges(ir, &consumers, report);
 

@@ -47,6 +47,7 @@ fn compilation_is_deterministic_for_identical_input_and_config() {
             "directive-resolution",
             "dead-code-elimination",
             "fusion-analysis",
+            "schedule-analysis",
         ]
     );
 }
