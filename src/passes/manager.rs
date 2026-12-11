@@ -2,7 +2,7 @@ use crate::dsl::validation::validate_graph_parts;
 use crate::ir::{CompilerIr, Diagnostic, ValidationError};
 use crate::passes::{
     PassContract, PassReport, algebraic::AlgebraicSimplification,
-    canonicalization::Canonicalization, dce::DeadCodeElimination,
+    canonicalization::Canonicalization, dce::DeadCodeElimination, directives::DirectiveResolution,
 };
 
 pub(crate) trait Pass {
@@ -28,6 +28,7 @@ impl PassManager {
             vec![
                 Box::new(Canonicalization),
                 Box::new(AlgebraicSimplification),
+                Box::new(DirectiveResolution),
                 Box::new(DeadCodeElimination),
             ],
             validate_after_passes,

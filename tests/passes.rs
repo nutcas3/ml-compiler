@@ -64,6 +64,7 @@ fn algebraic_simplification_removes_redundant_casts() {
         vec![
             "canonicalization",
             "algebraic-simplification",
+            "directive-resolution",
             "dead-code-elimination",
         ]
     );

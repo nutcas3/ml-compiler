@@ -59,3 +59,15 @@ impl Directive {
         }
     }
 }
+
+impl fmt::Display for Directive {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Directive::NoFuse => f.write_str("no_fuse"),
+            Directive::FuseGroup(name) => write!(f, "fuse_group({name})"),
+            Directive::Tile(sizes) => write!(f, "tile({sizes:?})"),
+            Directive::MemorySpace(space) => write!(f, "memory_space({space})"),
+            Directive::Deterministic => f.write_str("deterministic"),
+        }
+    }
+}
