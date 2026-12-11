@@ -41,7 +41,11 @@ fn compilation_is_deterministic_for_identical_input_and_config() {
             .iter()
             .map(|report| report.contract().name)
             .collect::<Vec<_>>(),
-        vec!["canonicalization", "algebraic-simplification"]
+        vec![
+            "canonicalization",
+            "algebraic-simplification",
+            "dead-code-elimination",
+        ]
     );
 }
 

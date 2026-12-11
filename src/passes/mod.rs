@@ -1,6 +1,7 @@
 pub(crate) mod algebraic;
 pub(crate) mod canonicalization;
 mod contract;
+pub(crate) mod dce;
 pub(crate) mod manager;
 mod report;
 pub(crate) mod rewrite;

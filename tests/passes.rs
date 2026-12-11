@@ -61,7 +61,11 @@ fn algebraic_simplification_removes_redundant_casts() {
             .iter()
             .map(|report| report.contract().name)
             .collect::<Vec<_>>(),
-        vec!["canonicalization", "algebraic-simplification"]
+        vec![
+            "canonicalization",
+            "algebraic-simplification",
+            "dead-code-elimination",
+        ]
     );
     assert_eq!(compilation.reports()[1].decisions().len(), 1);
 }
@@ -96,4 +100,59 @@ fn canonicalization_output_is_stable_and_deterministic() {
     let second = compile(&graph, &config).unwrap();
     assert_eq!(first, second);
     assert_eq!(first.ir().nodes().len(), 1);
+}
+
+#[test]
+fn dead_code_elimination_removes_unreachable_operations() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [2]);
+    let _dead = x.relu();
+    let y = x.exp();
+    graph.output("y", &y);
+
+    let compilation = compile_graph(&graph);
+    assert_eq!(compilation.ir().nodes().len(), 2);
+    assert!(compilation.ir().nodes().iter().all(|node| !matches!(
+        node.op,
+        Op::Unary {
+            op: ml_compiler::UnaryOp::Relu,
+            ..
+        }
+    )));
+
+    let report = compilation
+        .reports()
+        .iter()
+        .find(|report| report.contract().name == "dead-code-elimination")
+        .unwrap();
+    assert_eq!(report.decisions().len(), 1);
+    assert_eq!(report.nodes_before(), 3);
+    assert_eq!(report.nodes_after(), 2);
+}
+
+#[test]
+fn dead_code_elimination_preserves_user_directed_nodes() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [2]);
+    let dead = x.relu().no_fuse();
+    let y = x.exp();
+    graph.output("y", &y);
+
+    let compilation = compile_graph(&graph);
+    assert_eq!(compilation.ir().nodes().len(), 3);
+    assert!(compilation.ir().directives().contains_key(&dead.id()));
+}
+
+#[test]
+fn dead_code_elimination_remaps_live_directives() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [2]);
+    let y = x.relu().no_fuse();
+    let _dead = x.exp();
+    graph.output("y", &y);
+
+    let compilation = compile_graph(&graph);
+    assert_eq!(compilation.ir().nodes().len(), 2);
+    assert!(compilation.ir().directives().contains_key(&y.id()));
+    assert_eq!(compilation.ir().outputs()[0].1, y.id());
 }

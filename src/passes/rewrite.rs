@@ -65,3 +65,51 @@ pub(crate) fn rewrite_bypassing_nodes(
 
     RewriteResult { removed_nodes }
 }
+
+/// Rebuilds the IR densely while keeping only the supplied node set.
+///
+/// Callers must include every dependency of every kept node and every output in
+/// the keep set. Malformed references outside the set are left unchanged so
+/// validation can report the original structural error.
+pub(crate) fn compact_nodes(
+    ir: &mut CompilerIr,
+    keep: &std::collections::BTreeSet<NodeId>,
+) -> RewriteResult {
+    let old_nodes = std::mem::take(&mut ir.nodes);
+    let old_outputs = std::mem::take(&mut ir.outputs);
+    let old_directives = std::mem::take(&mut ir.directives);
+
+    let mut nodes = Vec::new();
+    let mut id_map = BTreeMap::new();
+    let mut removed_nodes = Vec::new();
+
+    for node in old_nodes {
+        if !keep.contains(&node.id) {
+            removed_nodes.push(node.id);
+            continue;
+        }
+
+        let mut op = node.op.clone();
+        op.map_operands(|operand| *id_map.get(&operand).unwrap_or(&operand));
+        let new_id = NodeId::new(nodes.len());
+        nodes.push(Node {
+            id: new_id,
+            op,
+            ty: node.ty,
+            provenance: node.provenance,
+        });
+        id_map.insert(node.id, new_id);
+    }
+
+    ir.outputs = old_outputs
+        .into_iter()
+        .map(|(name, output)| (name, *id_map.get(&output).unwrap_or(&output)))
+        .collect();
+    ir.directives = old_directives
+        .into_iter()
+        .filter_map(|(node, directives)| id_map.get(&node).copied().map(|node| (node, directives)))
+        .collect();
+    ir.nodes = nodes;
+
+    RewriteResult { removed_nodes }
+}

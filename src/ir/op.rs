@@ -158,6 +158,21 @@ pub enum Op {
 }
 
 impl Op {
+    pub(crate) fn for_each_operand(&self, mut visit: impl FnMut(NodeId)) {
+        match self {
+            Op::Input { .. } => {}
+            Op::Unary { input, .. }
+            | Op::BroadcastTo { input, .. }
+            | Op::Reshape { input, .. }
+            | Op::Transpose { input, .. }
+            | Op::Reduce { input, .. }
+            | Op::Cast { input, .. } => visit(*input),
+            Op::Binary { lhs, rhs, .. } | Op::Matmul { lhs, rhs } => {
+                visit(*lhs);
+                visit(*rhs);
+            }
+        }
+    }
     /// Returns the operation input nodes in deterministic operand order.
     #[must_use]
     pub fn operands(&self) -> Vec<NodeId> {
