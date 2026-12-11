@@ -2,7 +2,7 @@
 
 This document defines the architecture for a predictable, user-controllable machine-learning compiler written in Rust. The first backend target is CUDA C++. The design favors explicit control, deterministic compilation, transparent optimization decisions, and verifiable correctness over opaque heuristic-driven performance.
 
-This is currently an architecture-only project. No compiler implementation exists yet.
+This document is the overall architecture reference. The initial compiler core, deterministic passes, fusion metadata, and schedule metadata are implemented; CUDA lowering and runtime execution remain future work.
 
 ## Goals
 
