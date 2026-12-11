@@ -15,6 +15,7 @@ cargo run --quiet
 ## Project Direction
 
 - Architecture documents live in `ARCHITECTURE.md` and `docs/`.
+- Rust API and implementation practices are documented in `bestpractices.md`.
 - Phase status and implementation sequencing are tracked in `docs/roadmap.md`.
 - Keep compilation deterministic and avoid adding dependencies unless a phase requires them.
 - Correctness and validation come before performance or CUDA backend work.

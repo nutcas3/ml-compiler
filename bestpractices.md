@@ -1,0 +1,125 @@
+# Rust API Best Practices
+
+This document records the Rust API and implementation practices applied to the compiler core. It is project-specific guidance rather than a copy of the general Rust API guidelines.
+
+## Core principles
+
+1. **Correctness before performance**: preserve reference semantics, validate graph structure, and document numerical behavior before optimizing.
+2. **Predictability**: use deterministic ordering, explicit validation, stable diagnostics, and conservative semantics.
+3. **Encapsulation**: expose small, intentional public APIs while keeping implementation details crate-private.
+4. **Inspectability**: keep IR nodes, types, operations, provenance, and diagnostics visible through immutable data types.
+5. **No hidden unsafety**: the crate forbids unsafe code with `#![forbid(unsafe_code)]`.
+
+## Crate organization
+
+- Library modules are private implementation details.
+- Public APIs are exported selectively from `src/lib.rs`.
+- The crate root contains a short overview and a tested example.
+- `#![warn(missing_docs)]` is enabled so new public APIs are documented.
+- Package metadata includes `description` and `rust-version`.
+
+## Type and invariant design
+
+- `NodeId` is an encapsulated arena index rather than a raw public integer.
+- `TensorData<T>` keeps its shape and data private so callers cannot violate the length invariant.
+- `Tensor<T>` carries dtype information in the Rust type system while graph validation checks shape and operation compatibility.
+- `DtypeOf` is sealed because only compiler-supported scalar types may implement it.
+- `Dim` supports static and symbolic dimensions; use `Dim::symbol` for named symbolic dimensions.
+- Shape arguments use the `IntoShape` trait and support owned or borrowed arrays and slices.
+
+## Error handling
+
+- Public fallible APIs return structured error types instead of strings or bare diagnostic vectors.
+- `Graph::validate` returns `ValidationError` containing ordered `Diagnostic` values.
+- `interpret` returns `InterpretError`, distinguishing validation failures from runtime failures.
+- `TensorData::new` returns `TensorDataError` with structured shape, expected-length, and actual-length information.
+- Error types implement `Display` and `std::error::Error`.
+- Error enums implement `source` and useful `From` conversions where appropriate.
+- Internal implementation details may use simpler error representations when they are converted into structured public errors at API boundaries.
+
+## Documentation expectations
+
+Public APIs should document:
+
+- what the item represents or does;
+- error conditions using `# Errors`;
+- panic conditions using `# Panics`;
+- numerical semantics where precision, saturation, rounding, NaN, or overflow behavior matters;
+- ownership or cloning behavior when cloning does not create a deep copy.
+
+Examples:
+
+- `Tensor::cast` documents Rust `as` conversion semantics.
+- `Tensor::add`, `subtract`, `multiply`, `divide`, and `matmul` document cross-graph panics.
+- `Graph` documents that cloning shares the same underlying graph arena.
+
+## Common traits and attributes
+
+Use standard Rust traits and attributes where meaningful:
+
+- `Debug` for public data types;
+- `Clone` where duplication is semantically valid;
+- `PartialEq` and `Eq` where equality is well-defined;
+- `Hash` where values can reasonably be used as keys;
+- `Default` for types with an obvious empty/default value;
+- `Display` for user-facing identifiers, diagnostic types, dtypes, dimensions, and operations;
+- `#[must_use]` for values that are incorrect or meaningless to ignore;
+- `#[track_caller]` for DSL construction APIs that capture user-source provenance.
+
+Do not implement traits merely because they exist. In particular, ordering or copying should only be implemented when the semantics are natural.
+
+## Determinism and diagnostics
+
+- IR nodes remain in stable insertion order.
+- Validation diagnostics remain deterministic.
+- Diagnostic codes are stable machine-readable strings.
+- Diagnostics carry optional node references for traceability.
+- Source provenance is captured with `#[track_caller]` and points to user construction sites.
+
+## Testing expectations
+
+Tests should cover:
+
+- valid end-to-end graph execution;
+- invalid graph diagnostics;
+- broadcasting, transpose, reshape, reductions, and matrix multiplication;
+- symbolic dimension binding;
+- missing inputs and runtime errors;
+- tensor-data invariant violations;
+- stable node ordering;
+- source provenance;
+- special floating-point behavior such as NaN propagation.
+
+Doctests should exercise the most important public API path.
+
+## Verification checklist
+
+Run before considering compiler changes complete:
+
+```sh
+cargo fmt --check
+cargo clippy -- -W clippy::pedantic -D warnings
+cargo test
+RUSTDOCFLAGS='-D warnings' cargo doc --no-deps
+cargo run --quiet
+```
+
+Pedantic Clippy warnings should normally be fixed rather than suppressed. Use targeted `#[allow]` only when the lint conflicts with intentional semantics, and keep the suppression as narrow as possible.
+
+## Dependency and safety policy
+
+- Do not add dependencies unless the current phase requires them.
+- Do not commit secrets or credentials.
+- Do not weaken validation, deterministic behavior, or lint checks to silence failures.
+- Do not introduce numerically unsafe behavior silently; document or gate it behind explicit user control.
+
+## Future API work
+
+When later phases add passes, scheduling, CUDA codegen, or agentic hooks:
+
+- expose explicit configuration objects rather than long parameter lists;
+- keep pass ordering and transformation reports deterministic;
+- use structured error and report types;
+- document directive conflict behavior;
+- avoid public APIs that require users to rely on implementation details;
+- preserve the ability to inspect intermediate representations without mutating compiler internals accidentally.
