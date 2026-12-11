@@ -62,6 +62,7 @@ pub(crate) fn rewrite_bypassing_nodes(
     ir.nodes = nodes;
     ir.outputs = outputs;
     ir.directives = directives;
+    ir.fusion_regions.clear();
 
     RewriteResult { removed_nodes }
 }
@@ -110,6 +111,7 @@ pub(crate) fn compact_nodes(
         .filter_map(|(node, directives)| id_map.get(&node).copied().map(|node| (node, directives)))
         .collect();
     ir.nodes = nodes;
+    ir.fusion_regions.clear();
 
     RewriteResult { removed_nodes }
 }

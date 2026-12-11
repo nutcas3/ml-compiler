@@ -1,4 +1,4 @@
-use crate::ir::{Directive, Node, NodeId};
+use crate::ir::{Directive, FusionRegion, Node, NodeId};
 use std::collections::BTreeMap;
 
 /// Owned high-level compiler IR transformed by optimization passes.
@@ -11,6 +11,7 @@ pub struct CompilerIr {
     pub(crate) nodes: Vec<Node>,
     pub(crate) outputs: Vec<(String, NodeId)>,
     pub(crate) directives: BTreeMap<NodeId, Vec<Directive>>,
+    pub(crate) fusion_regions: Vec<FusionRegion>,
 }
 
 impl CompilerIr {
@@ -23,6 +24,7 @@ impl CompilerIr {
             nodes,
             outputs,
             directives,
+            fusion_regions: Vec::new(),
         }
     }
 
@@ -42,5 +44,11 @@ impl CompilerIr {
     #[must_use]
     pub fn directives(&self) -> &BTreeMap<NodeId, Vec<Directive>> {
         &self.directives
+    }
+
+    /// Returns explicit fusion regions in deterministic region order.
+    #[must_use]
+    pub fn fusion_regions(&self) -> &[FusionRegion] {
+        &self.fusion_regions
     }
 }

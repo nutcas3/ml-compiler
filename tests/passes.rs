@@ -66,6 +66,7 @@ fn algebraic_simplification_removes_redundant_casts() {
             "algebraic-simplification",
             "directive-resolution",
             "dead-code-elimination",
+            "fusion-analysis",
         ]
     );
     assert_eq!(compilation.reports()[1].decisions().len(), 1);
