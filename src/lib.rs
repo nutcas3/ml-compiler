@@ -34,13 +34,18 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod compiler;
 mod dsl;
 mod interp;
 mod ir;
+mod passes;
 
+pub use compiler::{Compilation, CompileConfig, CompileError, compile};
 pub use dsl::{DtypeOf, Graph, Tensor};
 pub use interp::{InterpretError, RuntimeError, TensorData, TensorDataError, Value, interpret};
 pub use ir::{
-    BinaryOp, DType, Diagnostic, Dim, Directive, IntoShape, MemorySpace, Node, NodeId, Op,
-    Provenance, ReduceOp, Severity, TensorType, UnaryOp, ValidationError,
+    BinaryOp, CompilerIr, DType, Diagnostic, Dim, Directive, IntoShape, MemorySpace, Node, NodeId,
+    Op, Provenance, ReduceOp, Severity, TensorType, UnaryOp, ValidationError,
 };
+
+pub use passes::{DecisionOutcome, IrLayer, PassContract, PassReport, TransformationDecision};

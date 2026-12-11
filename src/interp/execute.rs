@@ -25,13 +25,20 @@ pub fn interpret(
     inputs: &BTreeMap<String, Value>,
 ) -> Result<Vec<(String, Value)>, InterpretError> {
     graph.validate()?;
-
     let nodes = graph.nodes();
     let outputs = graph.outputs();
+    interpret_parts(&nodes, &outputs, inputs)
+}
+
+pub(crate) fn interpret_parts(
+    nodes: &[Node],
+    outputs: &[(String, NodeId)],
+    inputs: &BTreeMap<String, Value>,
+) -> Result<Vec<(String, Value)>, InterpretError> {
     let mut values: Vec<Option<Value>> = vec![None; nodes.len()];
     let mut symbols = BTreeMap::<String, usize>::new();
 
-    for node in &nodes {
+    for node in nodes {
         let value = execute_node(node, &mut values, inputs, &mut symbols)
             .map_err(|message| InterpretError::Runtime(RuntimeError::new(message)))?;
         values[node.id.index()] = Some(value);
@@ -48,7 +55,7 @@ pub fn interpret(
                     "output '{name}' was not computed"
                 )))
             })?;
-        result.push((name, value));
+        result.push((name.clone(), value));
     }
     Ok(result)
 }

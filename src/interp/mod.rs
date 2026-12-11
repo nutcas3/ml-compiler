@@ -10,4 +10,5 @@ mod value;
 
 pub use error::{InterpretError, RuntimeError, TensorDataError};
 pub use execute::interpret;
+pub(crate) use execute::interpret_parts;
 pub use value::{TensorData, Value};

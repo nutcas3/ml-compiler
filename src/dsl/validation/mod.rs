@@ -8,6 +8,50 @@ use std::collections::BTreeSet;
 mod arithmetic;
 mod shape;
 
+pub(crate) fn validate_graph_parts(
+    nodes: &[Node],
+    outputs: &[(String, NodeId)],
+) -> Vec<Diagnostic> {
+    let mut diagnostics = Vec::new();
+
+    if outputs.is_empty() {
+        diagnostics.push(Diagnostic::error(
+            "no_outputs",
+            "graph has no declared outputs",
+            None,
+        ));
+    }
+
+    validate_nodes(nodes, &mut diagnostics);
+    let mut output_names = BTreeSet::new();
+
+    for (name, output) in outputs {
+        if name.is_empty() {
+            diagnostics.push(Diagnostic::error(
+                "empty_output_name",
+                "output name must not be empty",
+                Some(*output),
+            ));
+        }
+        if !output_names.insert(name.clone()) {
+            diagnostics.push(Diagnostic::error(
+                "duplicate_output",
+                format!("duplicate output name '{name}'"),
+                Some(*output),
+            ));
+        }
+        if output.index() >= nodes.len() {
+            diagnostics.push(Diagnostic::error(
+                "missing_output",
+                format!("output '{name}' references missing node {output}"),
+                None,
+            ));
+        }
+    }
+
+    diagnostics
+}
+
 pub(crate) fn validate_nodes(nodes: &[Node], diagnostics: &mut Vec<Diagnostic>) {
     let mut input_names = BTreeSet::new();
 

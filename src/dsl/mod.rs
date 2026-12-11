@@ -2,7 +2,7 @@ mod dtype;
 mod graph;
 mod provenance;
 mod tensor;
-mod validation;
+pub(crate) mod validation;
 
 pub use dtype::DtypeOf;
 pub use graph::Graph;

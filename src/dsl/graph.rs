@@ -1,10 +1,9 @@
-use crate::dsl::{DtypeOf, Tensor, provenance::provenance, validation::validate_nodes};
+use crate::dsl::{DtypeOf, Tensor, provenance::provenance};
 use crate::ir::{
-    Diagnostic, Dim, Directive, IntoShape, Node, NodeId, Op, Provenance, TensorType,
-    ValidationError,
+    Dim, Directive, IntoShape, Node, NodeId, Op, Provenance, TensorType, ValidationError,
 };
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 #[derive(Debug)]
@@ -137,42 +136,7 @@ impl Graph {
     pub fn validate(&self) -> Result<(), ValidationError> {
         let nodes = self.nodes();
         let outputs = self.outputs();
-        let mut diagnostics = Vec::new();
-
-        if outputs.is_empty() {
-            diagnostics.push(Diagnostic::error(
-                "no_outputs",
-                "graph has no declared outputs",
-                None,
-            ));
-        }
-
-        validate_nodes(&nodes, &mut diagnostics);
-        let mut output_names = BTreeSet::new();
-
-        for (name, output) in &outputs {
-            if name.is_empty() {
-                diagnostics.push(Diagnostic::error(
-                    "empty_output_name",
-                    "output name must not be empty",
-                    Some(*output),
-                ));
-            }
-            if !output_names.insert(name.clone()) {
-                diagnostics.push(Diagnostic::error(
-                    "duplicate_output",
-                    format!("duplicate output name '{name}'"),
-                    Some(*output),
-                ));
-            }
-            if output.index() >= nodes.len() {
-                diagnostics.push(Diagnostic::error(
-                    "missing_output",
-                    format!("output '{name}' references missing node {output}"),
-                    None,
-                ));
-            }
-        }
+        let diagnostics = crate::dsl::validation::validate_graph_parts(&nodes, &outputs);
 
         if diagnostics.is_empty() {
             Ok(())
