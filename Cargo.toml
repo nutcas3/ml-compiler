@@ -2,5 +2,7 @@
 name = "ml-compiler"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.88"
+description = "A correctness-first machine-learning compiler core in Rust"
 
 [dependencies]

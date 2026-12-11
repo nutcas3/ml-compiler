@@ -6,8 +6,9 @@ Run these before considering compiler changes complete:
 
 ```sh
 cargo fmt --check
-cargo clippy -- -D warnings
+cargo clippy -- -W clippy::pedantic -D warnings
 cargo test
+RUSTDOCFLAGS='-D warnings' cargo doc --no-deps
 cargo run --quiet
 ```
 

@@ -1,10 +1,46 @@
-pub mod dsl;
-pub mod interp;
-pub mod ir;
+//! A correctness-first machine-learning compiler core.
+//!
+//! The crate currently provides a small embedded Rust DSL, a deterministic
+//! arena-based tensor IR, validation diagnostics, and a CPU reference
+//! interpreter. CUDA code generation and optimization scheduling are designed
+//! in the project documentation but are not implemented yet.
+//!
+//! # Example
+//!
+//! ```rust
+//! use ml_compiler::{interpret, Graph, Value};
+//! use std::collections::BTreeMap;
+//!
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! let graph = Graph::new();
+//! let x = graph.input::<f32, _>("x", [2]);
+//! let y = x.relu();
+//! graph.output("y", &y);
+//! graph.validate()?;
+//!
+//! let mut inputs = BTreeMap::new();
+//! inputs.insert("x".to_string(), Value::f32(vec![2], vec![-1.0, 2.0])?);
+//! let outputs = interpret(&graph, &inputs)?;
+//!
+//! assert_eq!(outputs.len(), 1);
+//! match &outputs[0].1 {
+//!     Value::F32(output) => assert_eq!(output.data(), vec![0.0, 2.0]),
+//!     _ => panic!("unexpected output type"),
+//! }
+//! #     Ok(())
+//! # }
+//! ```
+
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+mod dsl;
+mod interp;
+mod ir;
 
 pub use dsl::{DtypeOf, Graph, Tensor};
-pub use interp::{InterpretError, TensorData, Value, interpret};
+pub use interp::{InterpretError, RuntimeError, TensorData, TensorDataError, Value, interpret};
 pub use ir::{
-    BinaryOp, DType, Diagnostic, Dim, IntoShape, Node, NodeId, Op, Provenance, ReduceOp,
-    TensorType, UnaryOp,
+    BinaryOp, DType, Diagnostic, Dim, IntoShape, Node, NodeId, Op, Provenance, ReduceOp, Severity,
+    TensorType, UnaryOp, ValidationError,
 };

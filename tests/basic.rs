@@ -43,8 +43,8 @@ fn tiny_mlp_validates_and_interprets() {
     let Value::F32(tensor) = output else {
         panic!("expected f32 output")
     };
-    assert_eq!(tensor.shape, vec![2, 2]);
-    assert_eq!(tensor.data, vec![22.5, 27.5, 49.5, 63.5]);
+    assert_eq!(tensor.shape(), vec![2, 2]);
+    assert_eq!(tensor.data(), vec![22.5, 27.5, 49.5, 63.5]);
 }
 
 #[test]
@@ -60,7 +60,7 @@ fn reused_operand_can_have_multiple_consumers() {
     let Value::F32(tensor) = output else {
         panic!("expected f32 output")
     };
-    assert_eq!(tensor.data, vec![18.0, 32.0]);
+    assert_eq!(tensor.data(), vec![18.0, 32.0]);
 }
 
 #[test]
@@ -114,8 +114,8 @@ fn transpose_reshape_and_mean_interpret_correctly() {
     let Value::F32(tensor) = output else {
         panic!("expected f32 output")
     };
-    assert_eq!(tensor.shape, vec![2]);
-    assert_eq!(tensor.data, vec![2.0, 5.0]);
+    assert_eq!(tensor.shape(), vec![2]);
+    assert_eq!(tensor.data(), vec![2.0, 5.0]);
 }
 
 #[test]
@@ -130,8 +130,8 @@ fn explicit_broadcast_interprets_correctly() {
     let Value::F32(tensor) = output else {
         panic!("expected f32 output")
     };
-    assert_eq!(tensor.shape, vec![3, 2]);
-    assert_eq!(tensor.data, vec![7.0, 8.0, 7.0, 8.0, 7.0, 8.0]);
+    assert_eq!(tensor.shape(), vec![3, 2]);
+    assert_eq!(tensor.data(), vec![7.0, 8.0, 7.0, 8.0, 7.0, 8.0]);
 }
 
 #[test]
@@ -150,13 +150,13 @@ fn i32_addition_supports_broadcasting() {
     let Value::I32(tensor) = output else {
         panic!("expected i32 output")
     };
-    assert_eq!(tensor.data, vec![11, 22, 13, 24]);
+    assert_eq!(tensor.data(), vec![11, 22, 13, 24]);
 }
 
 #[test]
 fn symbolic_dimensions_are_bound_from_inputs() {
     let graph = Graph::new();
-    let batch = Graph::dim("batch");
+    let batch = Dim::symbol("batch");
     let x = graph.input::<f32, _>("x", [batch, Dim::Const(2)]);
     let y = x.add(&x);
     graph.output("y", &y);
@@ -170,14 +170,14 @@ fn symbolic_dimensions_are_bound_from_inputs() {
     let Value::F32(tensor) = output else {
         panic!("expected f32 output")
     };
-    assert_eq!(tensor.shape, vec![3, 2]);
-    assert_eq!(tensor.data, vec![2.0, 4.0, 6.0, 8.0, 10.0, 12.0]);
+    assert_eq!(tensor.shape(), vec![3, 2]);
+    assert_eq!(tensor.data(), vec![2.0, 4.0, 6.0, 8.0, 10.0, 12.0]);
 }
 
 #[test]
 fn missing_input_is_a_runtime_error() {
     let graph = Graph::new();
-    let x = graph.input::<f32, _>("x", [1]);
+    let x = graph.input::<f32, _>("x", &[1]);
     graph.output("x", &x);
 
     let result = interpret(&graph, &BTreeMap::new());
@@ -210,9 +210,25 @@ fn node_order_is_stable() {
 
     let nodes = graph.nodes();
     assert_eq!(nodes.len(), 3);
-    assert_eq!(nodes[0].id.0, 0);
-    assert_eq!(nodes[1].id.0, 1);
-    assert_eq!(nodes[2].id.0, 2);
+    assert_eq!(nodes[0].id.index(), 0);
+    assert_eq!(nodes[1].id.index(), 1);
+    assert_eq!(nodes[2].id.index(), 2);
+}
+
+#[test]
+fn tensor_data_constructor_returns_structured_error() {
+    let error = ml_compiler::TensorData::<f32>::new(vec![2, 2], vec![1.0]).unwrap_err();
+    assert_eq!(error.shape(), &[2, 2]);
+    assert_eq!(error.expected(), 4);
+    assert_eq!(error.actual(), 1);
+}
+
+#[test]
+fn tensor_data_preserves_shape_data_invariant() {
+    let tensor = ml_compiler::TensorData::new(vec![2], vec![1.0, 2.0]).unwrap();
+    assert_eq!(tensor.shape(), &[2]);
+    assert_eq!(tensor.data(), &[1.0, 2.0]);
+    assert_eq!(tensor.into_parts(), (vec![2], vec![1.0, 2.0]));
 }
 
 #[test]
@@ -230,9 +246,9 @@ fn relu_propagates_nan() {
     let Value::F32(tensor) = output else {
         panic!("expected f32 output")
     };
-    assert_eq!(tensor.data[0], 0.0);
-    assert!(tensor.data[1].is_nan());
-    assert_eq!(tensor.data[2], 2.0);
+    assert_eq!(tensor.data()[0], 0.0);
+    assert!(tensor.data()[1].is_nan());
+    assert_eq!(tensor.data()[2], 2.0);
 }
 
 #[test]

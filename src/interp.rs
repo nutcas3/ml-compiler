@@ -1,47 +1,137 @@
 use crate::dsl::Graph;
-use crate::ir::{BinaryOp, DType, Diagnostic, Dim, Node, Op, ReduceOp, TensorType, UnaryOp};
+use crate::ir::{BinaryOp, DType, Dim, Node, Op, ReduceOp, TensorType, UnaryOp, ValidationError};
 use std::collections::BTreeMap;
 use std::fmt;
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct TensorData<T> {
-    pub shape: Vec<usize>,
-    pub data: Vec<T>,
+/// An error returned when tensor data does not match its declared shape.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TensorDataError {
+    shape: Vec<usize>,
+    expected: usize,
+    actual: usize,
 }
 
-impl<T> TensorData<T> {
-    pub fn new(shape: Vec<usize>, data: Vec<T>) -> Result<Self, String> {
-        let expected = num_elements(&shape);
-        if data.len() != expected {
-            return Err(format!(
-                "tensor shape {shape:?} requires {expected} elements, found {}",
-                data.len()
-            ));
-        }
-        Ok(Self { shape, data })
+impl TensorDataError {
+    /// Returns the shape that was declared for the tensor.
+    #[must_use]
+    pub fn shape(&self) -> &[usize] {
+        &self.shape
+    }
+
+    /// Returns the number of elements required by the shape.
+    #[must_use]
+    pub fn expected(&self) -> usize {
+        self.expected
+    }
+
+    /// Returns the number of elements actually supplied.
+    #[must_use]
+    pub fn actual(&self) -> usize {
+        self.actual
     }
 }
 
+impl fmt::Display for TensorDataError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "tensor shape {:?} requires {} elements, found {}",
+            self.shape, self.expected, self.actual
+        )
+    }
+}
+
+impl std::error::Error for TensorDataError {}
+
+/// Concrete dense tensor data used by the CPU reference interpreter.
+///
+/// The shape and data fields are encapsulated so callers cannot accidentally
+/// violate the invariant that the data length equals the shape's element count.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TensorData<T> {
+    shape: Vec<usize>,
+    data: Vec<T>,
+}
+
+impl<T> TensorData<T> {
+    /// Creates dense row-major tensor data.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TensorDataError`] when `data.len()` does not equal the
+    /// product of the dimensions in `shape`.
+    pub fn new(shape: Vec<usize>, data: Vec<T>) -> Result<Self, TensorDataError> {
+        let expected = num_elements(&shape);
+        if data.len() != expected {
+            return Err(TensorDataError {
+                shape,
+                expected,
+                actual: data.len(),
+            });
+        }
+        Ok(Self { shape, data })
+    }
+
+    /// Returns the concrete tensor shape.
+    #[must_use]
+    pub fn shape(&self) -> &[usize] {
+        &self.shape
+    }
+
+    /// Returns the dense row-major tensor elements.
+    #[must_use]
+    pub fn data(&self) -> &[T] {
+        &self.data
+    }
+
+    /// Consumes the tensor and returns its shape and data.
+    #[must_use]
+    pub fn into_parts(self) -> (Vec<usize>, Vec<T>) {
+        (self.shape, self.data)
+    }
+}
+
+/// A concrete tensor value accepted or produced by the CPU reference interpreter.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
+    /// A dense `f32` tensor.
     F32(TensorData<f32>),
+    /// A dense `i32` tensor.
     I32(TensorData<i32>),
+    /// A dense boolean tensor.
     Bool(TensorData<bool>),
 }
 
 impl Value {
-    pub fn f32(shape: Vec<usize>, data: Vec<f32>) -> Result<Self, String> {
+    /// Creates an `f32` tensor value.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TensorDataError`] when the data length does not match `shape`.
+    pub fn f32(shape: Vec<usize>, data: Vec<f32>) -> Result<Self, TensorDataError> {
         TensorData::new(shape, data).map(Value::F32)
     }
 
-    pub fn i32(shape: Vec<usize>, data: Vec<i32>) -> Result<Self, String> {
+    /// Creates an `i32` tensor value.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TensorDataError`] when the data length does not match `shape`.
+    pub fn i32(shape: Vec<usize>, data: Vec<i32>) -> Result<Self, TensorDataError> {
         TensorData::new(shape, data).map(Value::I32)
     }
 
-    pub fn bool(shape: Vec<usize>, data: Vec<bool>) -> Result<Self, String> {
+    /// Creates a boolean tensor value.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TensorDataError`] when the data length does not match `shape`.
+    pub fn bool(shape: Vec<usize>, data: Vec<bool>) -> Result<Self, TensorDataError> {
         TensorData::new(shape, data).map(Value::Bool)
     }
 
+    /// Returns the scalar dtype of this value.
+    #[must_use]
     pub fn dtype(&self) -> DType {
         match self {
             Value::F32(_) => DType::F32,
@@ -50,6 +140,8 @@ impl Value {
         }
     }
 
+    /// Returns the concrete tensor shape.
+    #[must_use]
     pub fn shape(&self) -> &[usize] {
         match self {
             Value::F32(tensor) => &tensor.shape,
@@ -59,34 +151,87 @@ impl Value {
     }
 }
 
-#[derive(Debug)]
+/// An error that occurs while executing a validated graph.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RuntimeError {
+    message: String,
+}
+
+impl RuntimeError {
+    pub(crate) fn new(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+        }
+    }
+
+    /// Returns the human-readable runtime error message.
+    #[must_use]
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+}
+
+impl fmt::Display for RuntimeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for RuntimeError {}
+
+/// An error returned by graph validation or CPU reference interpretation.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum InterpretError {
-    Validation(Vec<Diagnostic>),
-    Runtime(String),
+    /// The graph failed validation before execution.
+    Validation(ValidationError),
+    /// The graph was valid, but execution failed.
+    Runtime(RuntimeError),
 }
 
 impl fmt::Display for InterpretError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            InterpretError::Validation(diagnostics) => {
-                writeln!(f, "graph validation failed:")?;
-                for diagnostic in diagnostics {
-                    writeln!(f, "  {}: {}", diagnostic.code, diagnostic.message)?;
-                }
-                Ok(())
-            }
-            InterpretError::Runtime(message) => write!(f, "runtime error: {message}"),
+            InterpretError::Validation(error) => write!(f, "{error}"),
+            InterpretError::Runtime(error) => write!(f, "runtime error: {error}"),
         }
     }
 }
 
-impl std::error::Error for InterpretError {}
+impl std::error::Error for InterpretError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            InterpretError::Validation(error) => Some(error),
+            InterpretError::Runtime(error) => Some(error),
+        }
+    }
+}
 
+impl From<ValidationError> for InterpretError {
+    fn from(error: ValidationError) -> Self {
+        Self::Validation(error)
+    }
+}
+
+impl From<RuntimeError> for InterpretError {
+    fn from(error: RuntimeError) -> Self {
+        Self::Runtime(error)
+    }
+}
+
+/// Executes a validated graph using deterministic CPU reference semantics.
+///
+/// Inputs are looked up by name. The returned outputs preserve the graph's
+/// declared output order.
+///
+/// # Errors
+///
+/// Returns [`InterpretError::Validation`] when graph validation fails and
+/// [`InterpretError::Runtime`] when input data or execution is invalid.
 pub fn interpret(
     graph: &Graph,
     inputs: &BTreeMap<String, Value>,
 ) -> Result<Vec<(String, Value)>, InterpretError> {
-    graph.validate().map_err(InterpretError::Validation)?;
+    graph.validate()?;
 
     let nodes = graph.nodes();
     let outputs = graph.outputs();
@@ -95,17 +240,21 @@ pub fn interpret(
 
     for node in &nodes {
         let value = execute_node(node, &mut values, inputs, &mut symbols)
-            .map_err(InterpretError::Runtime)?;
-        values[node.id.0] = Some(value);
+            .map_err(|message| InterpretError::Runtime(RuntimeError::new(message)))?;
+        values[node.id.index()] = Some(value);
     }
 
     let mut result = Vec::with_capacity(outputs.len());
     for (name, id) in outputs {
         let value = values
-            .get(id.0)
+            .get(id.index())
             .and_then(Option::as_ref)
             .cloned()
-            .ok_or_else(|| InterpretError::Runtime(format!("output '{name}' was not computed")))?;
+            .ok_or_else(|| {
+                InterpretError::Runtime(RuntimeError::new(format!(
+                    "output '{name}' was not computed"
+                )))
+            })?;
         result.push((name, value));
     }
     Ok(result)
@@ -194,7 +343,7 @@ fn execute_node(
 
 fn take_operand(values: &mut [Option<Value>], id: crate::ir::NodeId) -> Result<Value, String> {
     values
-        .get(id.0)
+        .get(id.index())
         .and_then(Option::as_ref)
         .cloned()
         .ok_or_else(|| format!("operand {id} was not computed"))
@@ -238,7 +387,7 @@ fn check_input_type(
                     symbols.insert(name.clone(), *actual_dim);
                 }
             }
-            _ => {}
+            Dim::Const(_) => {}
         }
     }
     Ok(())
@@ -286,7 +435,7 @@ fn unary_value(op: UnaryOp, input: &Value) -> Result<Value, String> {
                 data,
             }))
         }
-        _ => Err(format!("{op:?} is unsupported for dtype {}", input.dtype())),
+        _ => Err(format!("{op} is unsupported for dtype {}", input.dtype())),
     }
 }
 
@@ -301,7 +450,7 @@ fn binary_value(op: BinaryOp, lhs: &Value, rhs: &Value) -> Result<Value, String>
         .map(Value::F32),
         (Value::I32(lhs), Value::I32(rhs)) => binary_i32(lhs, rhs, op).map(Value::I32),
         _ => Err(format!(
-            "{op:?} requires operands with equal supported dtypes, found {} and {}",
+            "{op} requires operands with equal supported dtypes, found {} and {}",
             lhs.dtype(),
             rhs.dtype()
         )),
@@ -331,7 +480,7 @@ fn binary_i32(
                 a.checked_div(b)
             }
         }
-        .ok_or_else(|| format!("integer overflow in {op:?}"))?;
+        .ok_or_else(|| format!("integer overflow in {op}"))?;
         data.push(value);
     }
     Ok(TensorData { shape, data })
@@ -383,6 +532,7 @@ fn matmul_f32(lhs: &TensorData<f32>, rhs: &TensorData<f32>) -> Result<TensorData
     })
 }
 
+#[allow(clippy::cast_precision_loss)]
 fn reduce_f32(
     input: &TensorData<f32>,
     op: ReduceOp,
@@ -538,6 +688,7 @@ fn transpose_tensor<T: Copy>(
     })
 }
 
+#[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
 fn cast_value(value: &Value, dtype: DType) -> Result<Value, String> {
     match (value, dtype) {
         (Value::F32(tensor), DType::I32) => Ok(Value::I32(TensorData {
@@ -566,11 +717,7 @@ fn cast_value(value: &Value, dtype: DType) -> Result<Value, String> {
         })),
         (Value::Bool(tensor), DType::I32) => Ok(Value::I32(TensorData {
             shape: tensor.shape.clone(),
-            data: tensor
-                .data
-                .iter()
-                .map(|value| if *value { 1 } else { 0 })
-                .collect(),
+            data: tensor.data.iter().map(|value| i32::from(*value)).collect(),
         })),
         (value, dtype) if value.dtype() == dtype => Ok(value.clone()),
         _ => Err(format!("unsupported cast to {dtype}")),
