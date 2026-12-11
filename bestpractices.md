@@ -18,6 +18,56 @@ This document records the Rust API and implementation practices applied to the c
 - `#![warn(missing_docs)]` is enabled so new public APIs are documented.
 - Package metadata includes `description` and `rust-version`.
 
+## Module layout
+
+- Split large modules into folders once they mix multiple responsibilities.
+- Use `mod.rs` files as narrow module façades that declare child modules and re-export crate-internal items.
+- Keep public API re-exports in `src/lib.rs`; do not expose folder internals directly to users.
+- Name files after cohesive responsibilities, such as `diagnostic.rs`, `tensor.rs`, `validation.rs`, or `elementwise.rs`.
+- Prefer several focused files over one large file, but avoid one-file-per-function fragmentation.
+- As a practical guideline, inspect files that grow beyond roughly 300 lines and split them when multiple independent responsibilities are present.
+- Keep helper functions near the code that uses them; extract shared helpers only when multiple modules need them.
+- Do not move types or functions solely for cosmetic reasons if doing so weakens encapsulation or creates circular dependencies.
+
+Current compiler-core layout:
+
+```text
+src/
+  ir/
+    mod.rs              # IR facade and re-exports
+    id.rs               # NodeId
+    dtype.rs            # scalar dtypes
+    dim.rs              # dimensions and shape conversion
+    tensor_type.rs      # tensor dtype/shape type
+    op.rs               # operation enums
+    node.rs             # nodes and provenance
+    diagnostic.rs       # diagnostics and validation errors
+    shape.rs            # shape algebra helpers
+  dsl/
+    mod.rs              # DSL facade and re-exports
+    dtype.rs            # sealed Rust scalar mapping
+    graph.rs            # graph builder and arena ownership
+    provenance.rs       # source-location capture
+    tensor/
+      mod.rs            # tensor handle identity and invariant methods
+      ops.rs            # tensor operation builders
+    validation/
+      mod.rs            # validation dispatcher
+      arithmetic.rs     # arithmetic operation validation
+      shape.rs          # shape operation validation
+  interp/
+    mod.rs              # interpreter facade and re-exports
+    error.rs            # public error types
+    value.rs            # tensor values and constructors
+    execute.rs          # graph execution and input checking
+    elementwise.rs      # unary and binary kernels
+    matmul.rs           # matrix multiplication kernel
+    reduce.rs           # reduction kernels
+    shape.rs            # broadcast/reshape/transpose execution
+    cast.rs             # dtype conversion kernels
+    layout.rs           # row-major indexing helpers
+```
+
 ## Type and invariant design
 
 - `NodeId` is an encapsulated arena index rather than a raw public integer.
