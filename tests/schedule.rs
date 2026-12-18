@@ -148,7 +148,7 @@ fn unfused_matmul_gets_conservative_node_schedule() {
     let schedule = &compilation.ir().schedules()[0];
     assert!(matches!(schedule.target(), ScheduleTarget::Node(_)));
     assert_eq!(schedule.nodes(), &[y.id()]);
-    assert_eq!(schedule.parallel_axes(), &[] as &[usize]);
+    assert_eq!(schedule.parallel_axes(), &[0, 1]);
     assert_eq!(schedule.memory_placements()[&y.id()], MemorySpace::Global);
 }
 
@@ -172,10 +172,7 @@ fn schedules_are_in_topological_kernel_launch_order() {
         compilation.ir().schedules()[0].nodes(),
         &[z.id(), a.id(), b.id()]
     );
-    assert_eq!(
-        compilation.ir().schedules()[0].parallel_axes(),
-        &[] as &[usize]
-    );
+    assert_eq!(compilation.ir().schedules()[0].parallel_axes(), &[0, 1]);
     assert_eq!(
         compilation.ir().schedules()[0].memory_placements()[&z.id()],
         MemorySpace::Register

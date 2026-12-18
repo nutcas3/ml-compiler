@@ -1,7 +1,7 @@
 use super::builder::{build_schedule, report_schedule};
 use super::ordering::order_schedules_topologically;
 
-use crate::ir::{CompilerIr, Diagnostic, FusionKind, Op, ScheduleId, ScheduleTarget};
+use crate::ir::{CompilerIr, Diagnostic, Op, ScheduleId, ScheduleTarget};
 use crate::passes::{IrLayer, Pass, PassContract, PassReport};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -53,33 +53,19 @@ impl Pass for ScheduleAnalysis {
                 continue;
             }
 
-            let (target, nodes, elementwise) = if let Some(region) = region_by_node.get(&node.id) {
+            let (target, nodes) = if let Some(region) = region_by_node.get(&node.id) {
                 if !emitted_regions.insert(region.id()) {
                     continue;
                 }
-                (
-                    ScheduleTarget::Region(region.id()),
-                    region.nodes().to_vec(),
-                    matches!(region.kind(), FusionKind::ElementwiseChain),
-                )
+                (ScheduleTarget::Region(region.id()), region.nodes().to_vec())
             } else {
-                (
-                    ScheduleTarget::Node(node.id),
-                    vec![node.id],
-                    matches!(node.op, Op::Unary { .. } | Op::Binary { .. }),
-                )
+                (ScheduleTarget::Node(node.id), vec![node.id])
             };
 
             for node in &nodes {
                 scheduled_nodes.insert(*node);
             }
-            match build_schedule(
-                ir,
-                ScheduleId::new(schedules.len()),
-                target,
-                nodes,
-                elementwise,
-            ) {
+            match build_schedule(ir, ScheduleId::new(schedules.len()), target, nodes) {
                 Ok((schedule, user_controlled)) => {
                     report_schedule(report, &schedule, user_controlled);
                     schedules.push(schedule);

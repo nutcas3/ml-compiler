@@ -14,7 +14,6 @@ pub(super) fn build_schedule(
     id: ScheduleId,
     target: ScheduleTarget,
     nodes: Vec<NodeId>,
-    elementwise: bool,
 ) -> Result<(Schedule, bool), Vec<Diagnostic>> {
     let output_node = node_at(ir, nodes[nodes.len() - 1]);
     let shape = &output_node.ty.shape;
@@ -25,11 +24,7 @@ pub(super) fn build_schedule(
     let memory_placements = memory_placements(ir, &nodes, &memory_requests)?;
 
     let loop_order = (0..rank).collect::<Vec<_>>();
-    let parallel_axes = if elementwise && rank > 0 {
-        vec![rank - 1]
-    } else {
-        Vec::new()
-    };
+    let parallel_axes = (0..rank).collect::<Vec<_>>();
     let synchronization = if memory_placements
         .values()
         .any(|space| *space == MemorySpace::Shared)
