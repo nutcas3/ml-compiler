@@ -301,7 +301,7 @@ Snapshot tests avoid overfitting to unrelated formatting where practical, while 
 
 The current development machine is macOS and does not provide CUDA hardware or `nvcc`. Therefore:
 
-- CUDA execution is optional and not implemented yet
+- CUDA runtime execution remains future Phase 4 work
 - generated-source tests do not require CUDA
 - external-process behavior is tested with a fake executable
 - real `nvcc` compile validation requires a suitable CUDA toolkit machine

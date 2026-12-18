@@ -54,9 +54,9 @@ The frontend is a Rust-native embedded DSL for constructing computation graphs. 
 Illustrative example only:
 
 ```rust
-let x = graph.input::<f32>("x", [batch, hidden]);
-let w = graph.input::<f32>("w", [hidden, hidden]);
-let y = x.matmul(w).relu();
+let x = graph.input::<f32, _>("x", [batch, hidden]);
+let w = graph.input::<f32, _>("w", [hidden, hidden]);
+let y = x.matmul(&w).relu();
 ```
 
 The frontend is responsible for constructing IR nodes, attaching source provenance, and carrying explicit user directives into the compiler. Detailed API choices are documented in [Frontend DSL](docs/frontend-dsl.md).

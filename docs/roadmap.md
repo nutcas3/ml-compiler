@@ -139,13 +139,15 @@ Generate correctness-first CUDA C++ from validated schedule and kernel IR.
 
 ### Acceptance Criteria
 
+Initial implementation status:
+
 1. Generated CUDA source is deterministic.
 2. Generated kernels include boundary checks.
 3. Unsupported operations produce diagnostics rather than malformed CUDA.
-4. Artifact manifests record target architecture and compilation flags.
+4. Artifact manifests record target architecture, compilation flags, launch geometry, and static graph input/output tensor bindings.
 5. Source snapshot tests pass without requiring CUDA hardware.
-6. When `nvcc` is available, generated kernels compile for a selected target architecture.
-7. Numerically significant compile flags are explicit and recorded.
+6. External compilation is implemented for a selected target architecture when `nvcc` is available. Invocation, artifact layout, fast-math propagation, output validation, and failure diagnostics are tested with a fake executable, but real-toolchain compilation remains unvalidated on the current machine because `nvcc` is unavailable.
+7. Numerically significant compile flags are explicit and recorded; optimization levels are restricted to `-O0` through `-O3`, and fast math requires the separate `fast_math` opt-in.
 
 ## Phase 4 — Runtime Execution and Benchmark Harness
 
