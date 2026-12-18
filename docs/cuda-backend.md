@@ -2,7 +2,7 @@
 
 The first executable backend generates CUDA C++ source. Direct PTX generation, MLIR lowering, and runtime kernel synthesis are possible future extensions but are not part of the initial backend.
 
-This document is architectural only. No CUDA backend is implemented yet.
+This document is architectural, but the initial backend is now implemented. The implemented subset covers static-shape elementwise operations, serial deterministic reductions, rank-2 `f32` matmul, simple pointwise matmul epilogue fusion, boundary predication, deterministic source and manifest generation, backend diagnostics, and optional external `nvcc` compilation. Shared-memory lowering, optimized parallel reductions, tensor cores, runtime execution, and benchmarking remain future work.
 
 ## Backend Goals
 
@@ -50,7 +50,7 @@ target/mlc-artifacts/
     candidate-results.json
 ```
 
-The exact filenames can change, but artifacts must be organized enough to connect source, IR, compiler decisions, binary outputs, and benchmark measurements.
+The exact filenames can change, but artifacts must be organized enough to connect source, IR, compiler decisions, binary outputs, and benchmark measurements. In the current implementation, source and manifest text are returned in memory by `generate_cuda`; the optional `compile_cuda_with_nvcc` API writes `kernels.cu` and the requested binary beneath `<artifact-root>/cuda/`.
 
 ## Generated Source Structure
 
@@ -84,7 +84,7 @@ The exact ABI is an implementation decision, but it must be stable within a comp
 
 ## Initial Kernel Templates
 
-The first backend should use a small set of correctness-first templates.
+The first backend uses a small set of correctness-first templates. The implemented templates use explicit parameter lists, flat elementwise indexing, serial per-output-element reduction loops, and output-tiled global-memory matmul. Shared-memory tiling, optimized tree reductions, tensor cores, and vectorized memory access remain future work. Explicit tile directives are currently honored for matmul output tiles and rejected for elementwise or reduction kernels rather than silently ignored.
 
 ### Elementwise Kernel
 
@@ -286,21 +286,30 @@ The compiler architecture must not assume that the development machine and targe
 
 ## CUDA Backend Acceptance Criteria
 
-When implemented, the backend milestone is complete when:
+Initial implementation status:
 
-1. CUDA C++ can be generated for correctness-first elementwise operations.
-2. CUDA C++ can be generated for at least one reduction pattern.
-3. CUDA C++ can be generated for a simple tiled matmul.
+1. CUDA C++ is generated for correctness-first elementwise operations.
+2. CUDA C++ is generated for serial deterministic reduction patterns.
+3. CUDA C++ is generated for a simple output-tiled matmul and supported pointwise epilogues.
 4. Generated source is deterministic for identical input and configuration.
 5. Generated kernels include boundary predication.
 6. Compilation flags and target architecture are recorded in the manifest.
-7. `nvcc` compilation is optional rather than mandatory for tests.
+7. `nvcc` compilation is optional rather than mandatory for tests; local tests use a fake executable because `nvcc` is unavailable on this machine.
 8. Unsupported operations produce diagnostics instead of invalid CUDA.
-9. GPU execution tests are cleanly gated behind CUDA hardware availability.
+9. GPU execution tests remain future work and must be cleanly gated behind CUDA hardware availability.
 
-## Open Questions
+## Implementation Decisions and Open Questions
 
-- Should generated kernels use explicit parameter lists or packed parameter structs? Initial recommendation: explicit parameter lists for simplicity in the first version.
-- Should one `.cu` file contain all kernels or one file per kernel? Initial recommendation: one file per compilation unit initially, with clear kernel sections.
+Decided in the initial implementation:
+
+- generated kernels use explicit parameter lists
+- one `.cu` source artifact contains all kernels with clear kernel sections
+- output pointers precede const input pointers, and inputs are ordered by stable node ID
+- CUDA source is exposed as a user-inspectable artifact
+- unsupported memory placements, dynamic shapes, zero-sized tensors, invalid launch geometry, and unimplemented tile control are diagnostics rather than silent behavior changes
+
+Open questions:
+
 - Should NVRTC be supported in addition to `nvcc`? Initial recommendation: yes eventually, but only after external compilation works.
-- Should the backend expose CUDA C++ source as a user-inspectable stable artifact? Initial recommendation: yes, inspectability is a core goal.
+- Should future runtime artifacts use packed parameter structs for large kernels? This can be reconsidered when runtime execution exists.
+- When should shared-memory tiling be introduced without obscuring correctness boundaries?

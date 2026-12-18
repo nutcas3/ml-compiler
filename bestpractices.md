@@ -43,6 +43,10 @@ src/
     node.rs             # nodes and provenance
     diagnostic.rs       # diagnostics and validation errors
     shape.rs            # shape algebra helpers
+    directive.rs        # user optimization directives
+    fusion.rs           # explicit fusion regions
+    schedule.rs         # schedule metadata
+    graph.rs            # compiler IR container
   dsl/
     mod.rs              # DSL facade and re-exports
     dtype.rs            # sealed Rust scalar mapping
@@ -66,6 +70,21 @@ src/
     shape.rs            # broadcast/reshape/transpose execution
     cast.rs             # dtype conversion kernels
     layout.rs           # row-major indexing helpers
+  passes/               # deterministic compiler passes
+  backend/cuda/
+    mod.rs              # CUDA backend facade
+    config.rs           # target and resource configuration
+    kernel.rs           # CUDA-specific kernel IR
+    lower.rs            # schedule-to-kernel lowering and validation
+    artifact.rs         # source/manifest artifact generation API
+    manifest.rs         # deterministic JSON manifest emission
+    nvcc.rs             # optional external nvcc compilation
+    emit/
+      mod.rs            # source emission dispatcher
+      shared.rs         # indexing and expression helpers
+      elementwise.rs    # elementwise kernel bodies
+      reduce.rs         # reduction kernel bodies
+      matmul.rs         # matmul and epilogue kernel bodies
 ```
 
 ## Type and invariant design

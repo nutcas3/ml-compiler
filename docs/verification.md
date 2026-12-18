@@ -2,7 +2,7 @@
 
 This document defines how the compiler should establish correctness before and during optimization work. The key principle is that correctness infrastructure comes before performance infrastructure.
 
-This document is architectural only. No verification system is implemented yet.
+This document is architectural, but its initial CPU reference interpreter, deterministic compilation tests, structured diagnostics, CUDA source snapshots, and optional external-compile tests are implemented. GPU execution comparison, property-based graph generation, metamorphic testing, SMT-style index validation, and formal proof generation remain future work.
 
 ## Correctness Philosophy
 

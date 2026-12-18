@@ -2,9 +2,9 @@
 //!
 //! The crate currently provides a small embedded Rust DSL, a deterministic
 //! arena-based tensor IR, validation diagnostics, a CPU reference interpreter,
-//! deterministic optimization passes, explicit fusion regions, and initial
-//! schedule metadata. CUDA code generation is designed in the project
-//! documentation but is not implemented yet.
+//! deterministic optimization passes, explicit fusion regions, schedule
+//! metadata, and correctness-first CUDA C++ source generation. GPU runtime
+//! execution and benchmarking are future phases.
 //!
 //! # Example
 //!
