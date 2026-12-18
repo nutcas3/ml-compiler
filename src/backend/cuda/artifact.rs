@@ -67,6 +67,6 @@ pub fn generate_cuda(
 ) -> Result<CudaArtifact, CudaError> {
     let module = lower_cuda(compilation, config)?;
     let source = emit_cuda(compilation.ir(), &module, config)?;
-    let manifest = emit_manifest(&module, config);
+    let manifest = emit_manifest(compilation.ir(), &module, config);
     Ok(CudaArtifact::new(module, source, manifest, config.clone()))
 }

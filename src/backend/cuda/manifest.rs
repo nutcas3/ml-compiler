@@ -1,10 +1,10 @@
 use crate::backend::cuda::{CudaConfig, CudaKernel, CudaKernelKind, CudaModule};
-use crate::ir::BoundaryHandling;
+use crate::ir::{BoundaryHandling, CompilerIr, Dim, Node, Op};
 use std::fmt::Write as _;
 
 /// Emits a deterministic machine-readable manifest without requiring a
 /// serialization dependency.
-pub(crate) fn emit_manifest(module: &CudaModule, config: &CudaConfig) -> String {
+pub(crate) fn emit_manifest(ir: &CompilerIr, module: &CudaModule, config: &CudaConfig) -> String {
     let mut manifest = String::new();
     manifest.push_str("{\n");
     manifest.push_str("  \"format_version\": 1,\n");
@@ -15,6 +15,7 @@ pub(crate) fn emit_manifest(module: &CudaModule, config: &CudaConfig) -> String 
     manifest.push_str("  },\n");
     emit_target(&mut manifest, config);
     emit_compilation(&mut manifest, config);
+    emit_interface(&mut manifest, ir);
     manifest.push_str("  \"kernels\": [");
     if module.kernels().is_empty() {
         manifest.push_str("]\n");
@@ -89,6 +90,67 @@ fn emit_compilation(manifest: &mut String, config: &CudaConfig) {
         ))
     );
     manifest.push_str("  },\n");
+}
+
+fn emit_interface(manifest: &mut String, ir: &CompilerIr) {
+    manifest.push_str("  \"interface\": {\n");
+    manifest.push_str("    \"inputs\": [");
+    let inputs = ir
+        .nodes()
+        .iter()
+        .filter(|node| matches!(node.op, Op::Input { .. }))
+        .collect::<Vec<_>>();
+    if inputs.is_empty() {
+        manifest.push_str("],\n");
+    } else {
+        manifest.push('\n');
+        for (index, node) in inputs.iter().enumerate() {
+            let Op::Input { name } = &node.op else {
+                unreachable!("inputs were filtered by operation kind");
+            };
+            emit_interface_tensor(manifest, name, node);
+            if index + 1 == inputs.len() {
+                manifest.push('\n');
+            } else {
+                manifest.push_str(",\n");
+            }
+        }
+        manifest.push_str("    ],\n");
+    }
+
+    manifest.push_str("    \"outputs\": [");
+    if ir.outputs().is_empty() {
+        manifest.push_str("]\n");
+    } else {
+        manifest.push('\n');
+        for (index, (name, node_id)) in ir.outputs().iter().enumerate() {
+            let node = &ir.nodes()[node_id.index()];
+            emit_interface_tensor(manifest, name, node);
+            if index + 1 == ir.outputs().len() {
+                manifest.push('\n');
+            } else {
+                manifest.push_str(",\n");
+            }
+        }
+        manifest.push_str("    ]\n");
+    }
+    manifest.push_str("  },\n");
+}
+
+fn emit_interface_tensor(manifest: &mut String, name: &str, node: &Node) {
+    let shape = node
+        .ty
+        .shape
+        .iter()
+        .map(Dim::as_const)
+        .collect::<Option<Vec<_>>>()
+        .expect("CUDA manifests are emitted only after static-shape validation");
+    manifest.push_str("      {\n");
+    let _ = writeln!(manifest, "        \"name\": \"{}\",", json_escape(name));
+    let _ = writeln!(manifest, "        \"node\": {},", node.id.index());
+    let _ = writeln!(manifest, "        \"dtype\": \"{}\",", node.ty.dtype);
+    let _ = writeln!(manifest, "        \"shape\": {}", json_usize_array(shape));
+    manifest.push_str("      }");
 }
 
 fn emit_kernel(manifest: &mut String, kernel: &CudaKernel) {

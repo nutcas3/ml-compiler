@@ -32,6 +32,24 @@ fn manifest_records_target_flags_kernel_metadata_and_launch_shape() {
     "nvcc_cubin_command": "nvcc -arch=sm_80 -O3 -cubin cuda/kernels.cu -o cuda/kernels.cubin",
     "nvcc_ptx_command": "nvcc -arch=sm_80 -O3 -ptx cuda/kernels.cu -o cuda/kernels.ptx"
   },
+  "interface": {
+    "inputs": [
+      {
+        "name": "x",
+        "node": 0,
+        "dtype": "f32",
+        "shape": [4]
+      }
+    ],
+    "outputs": [
+      {
+        "name": "y",
+        "node": 2,
+        "dtype": "f32",
+        "shape": [4]
+      }
+    ]
+  },
   "kernels": [
     {
       "name": "mlc_kernel_0",
@@ -157,4 +175,18 @@ fn manifest_is_deterministic() {
     let first = generate_cuda(&compilation, &config).unwrap();
     let second = generate_cuda(&compilation, &config).unwrap();
     assert_eq!(first.manifest(), second.manifest());
+}
+
+#[test]
+fn manifest_records_direct_input_outputs_without_inventing_copy_kernels() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [2, 3]);
+    graph.output("x_copy", &x);
+
+    let compilation = compile_graph(&graph);
+    let artifact = generate_cuda(&compilation, &CudaConfig::new()).unwrap();
+    assert!(artifact.manifest().contains(r#""kernels": []"#));
+    assert!(artifact.manifest().contains(r#""name": "x""#));
+    assert!(artifact.manifest().contains(r#""name": "x_copy""#));
+    assert!(artifact.manifest().contains(r#""node": 0"#));
 }
