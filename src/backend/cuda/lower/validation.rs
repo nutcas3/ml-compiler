@@ -3,11 +3,14 @@ use crate::ir::{CompilerIr, Diagnostic, Dim};
 
 pub(super) fn validate_config(config: &CudaConfig, diagnostics: &mut Vec<Diagnostic>) {
     if config.architecture().trim().is_empty()
-        || config.architecture().chars().any(char::is_whitespace)
+        || config
+            .architecture()
+            .chars()
+            .any(|character| character.is_whitespace() || character.is_control())
     {
         diagnostics.push(Diagnostic::error(
             "invalid_cuda_config",
-            "CUDA target architecture must be one non-empty compiler argument",
+            "CUDA target architecture must be one non-empty compiler argument without whitespace or control characters",
             None,
         ));
     }

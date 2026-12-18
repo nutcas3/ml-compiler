@@ -190,3 +190,21 @@ fn manifest_records_direct_input_outputs_without_inventing_copy_kernels() {
     assert!(artifact.manifest().contains(r#""name": "x_copy""#));
     assert!(artifact.manifest().contains(r#""node": 0"#));
 }
+
+#[test]
+fn control_characters_in_architecture_are_config_diagnostics() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [4]);
+    let y = x.relu();
+    graph.output("y", &y);
+
+    let compilation = compile_graph(&graph);
+    let config = CudaConfig::new().with_architecture("sm_80\0unexpected");
+    let error = generate_cuda(&compilation, &config).unwrap_err();
+    assert!(
+        error
+            .diagnostics()
+            .iter()
+            .any(|diagnostic| diagnostic.code == "invalid_cuda_config")
+    );
+}
