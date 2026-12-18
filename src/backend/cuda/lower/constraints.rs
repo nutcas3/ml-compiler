@@ -2,6 +2,27 @@ use super::util::node_at;
 use crate::backend::cuda::CudaKernelKind;
 use crate::ir::{CompilerIr, Diagnostic, Directive, MemorySpace, NodeId, Schedule};
 
+pub(super) fn validate_parameter_budget(
+    input_count: usize,
+    output: NodeId,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    const CONSERVATIVE_PARAMETER_LIMIT_BYTES: usize = 4 * 1024;
+    const DEVICE_POINTER_BYTES: usize = 8;
+
+    let parameter_count = input_count.saturating_add(1);
+    let parameter_bytes = parameter_count.saturating_mul(DEVICE_POINTER_BYTES);
+    if parameter_bytes > CONSERVATIVE_PARAMETER_LIMIT_BYTES {
+        diagnostics.push(Diagnostic::error(
+            "cuda_resource_limit",
+            format!(
+                "kernel requires {parameter_bytes} bytes for {parameter_count} pointer parameters, exceeding the conservative CUDA limit of {CONSERVATIVE_PARAMETER_LIMIT_BYTES} bytes"
+            ),
+            Some(output),
+        ));
+    }
+}
+
 pub(super) fn validate_user_tile_support(
     ir: &CompilerIr,
     schedule: &Schedule,

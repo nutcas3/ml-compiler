@@ -1,5 +1,7 @@
 use super::classify::classify_kernel;
-use super::constraints::{validate_memory_placements, validate_user_tile_support};
+use super::constraints::{
+    validate_memory_placements, validate_parameter_budget, validate_user_tile_support,
+};
 use super::inputs::kernel_inputs;
 use super::resources::{matmul_block_threads, validate_launch_bounds};
 use super::util::node_at;
@@ -55,6 +57,8 @@ fn lower_schedule(
     let mut diagnostics = Vec::new();
 
     let kind = classify_kernel(ir, nodes, &mut diagnostics);
+    let inputs = kernel_inputs(ir, nodes);
+    validate_parameter_budget(inputs.len(), output, &mut diagnostics);
     validate_memory_placements(ir, schedule, output, &mut diagnostics);
 
     if schedule.shared_memory_estimate_bytes() > config.max_shared_memory_bytes() {
@@ -120,7 +124,7 @@ fn lower_schedule(
         kind,
         schedule.target(),
         nodes.to_vec(),
-        kernel_inputs(ir, nodes),
+        inputs,
         output,
         output_node.ty.dtype,
         output_shape,

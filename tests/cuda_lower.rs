@@ -75,6 +75,34 @@ fn fused_checked_integer_arithmetic_is_not_miscompiled() {
     );
 }
 
+fn chained_inputs_graph(input_count: usize) -> Graph {
+    let graph = Graph::new();
+    let inputs = (0..input_count)
+        .map(|index| graph.input::<f32, _>(format!("x{index}"), [4]))
+        .collect::<Vec<_>>();
+    let mut acc = inputs[0].add(&inputs[1]);
+    for input in &inputs[2..] {
+        acc = acc.add(input);
+    }
+    graph.output("y", &acc);
+    graph
+}
+
+#[test]
+fn kernel_parameter_budget_has_an_exact_conservative_boundary() {
+    let accepted = compile_graph(&chained_inputs_graph(511));
+    lower_cuda(&accepted, &CudaConfig::new()).unwrap();
+
+    let rejected = compile_graph(&chained_inputs_graph(512));
+    let error = lower_cuda(&rejected, &CudaConfig::new()).unwrap_err();
+    assert!(
+        error
+            .diagnostics()
+            .iter()
+            .any(|diagnostic| diagnostic.code == "cuda_resource_limit")
+    );
+}
+
 #[test]
 fn symbolic_shapes_are_backend_diagnostics() {
     let graph = Graph::new();
