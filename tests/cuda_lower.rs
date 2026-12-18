@@ -215,6 +215,23 @@ fn register_only_kernel_outputs_are_rejected() {
 }
 
 #[test]
+fn unimplemented_elementwise_tiles_are_rejected_instead_of_ignored() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [4]);
+    let y = x.relu().tile(&[2]);
+    graph.output("y", &y);
+
+    let compilation = compile_graph(&graph);
+    let error = lower_cuda(&compilation, &CudaConfig::new()).unwrap_err();
+    assert!(
+        error
+            .diagnostics()
+            .iter()
+            .any(|diagnostic| diagnostic.code == "unsupported_cuda_schedule")
+    );
+}
+
+#[test]
 fn matmul_tile_resource_limits_are_checked() {
     let graph = Graph::new();
     let x = graph.input::<f32, _>("x", [32, 16]);

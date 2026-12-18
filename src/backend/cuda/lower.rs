@@ -1,7 +1,8 @@
 use crate::backend::cuda::{CudaConfig, CudaError, CudaKernel, CudaKernelKind, CudaModule};
 use crate::compiler::Compilation;
 use crate::ir::{
-    CompilerIr, DType, Diagnostic, Dim, MemorySpace, Node, NodeId, Op, ReduceOp, Schedule,
+    CompilerIr, DType, Diagnostic, Dim, Directive, MemorySpace, Node, NodeId, Op, ReduceOp,
+    Schedule,
 };
 use std::collections::BTreeSet;
 
@@ -76,6 +77,7 @@ fn lower_schedule(
     };
 
     if let Some(kind) = kind {
+        validate_user_tile_support(ir, schedule, kind, &mut diagnostics);
         validate_launch_bounds(
             kind,
             &output_shape,
@@ -263,6 +265,33 @@ fn validate_launch_bounds(
     }
 }
 
+fn validate_user_tile_support(
+    ir: &CompilerIr,
+    schedule: &Schedule,
+    kind: CudaKernelKind,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    if matches!(kind, CudaKernelKind::Matmul) {
+        return;
+    }
+    for node in schedule.nodes() {
+        let has_tile_directive = ir.directives.get(node).is_some_and(|directives| {
+            directives
+                .iter()
+                .any(|directive| matches!(directive, Directive::Tile(_)))
+        });
+        if has_tile_directive {
+            diagnostics.push(Diagnostic::error(
+                "unsupported_cuda_schedule",
+                format!(
+                    "explicit tile directives are not implemented for {kind} CUDA lowering and cannot be silently ignored"
+                ),
+                Some(*node),
+            ));
+        }
+    }
+}
+
 fn validate_memory_placements(
     ir: &CompilerIr,
     schedule: &Schedule,
@@ -342,17 +371,22 @@ fn kernel_inputs(ir: &CompilerIr, nodes: &[NodeId]) -> Vec<NodeId> {
 }
 
 fn validate_config(config: &CudaConfig, diagnostics: &mut Vec<Diagnostic>) {
-    if config.architecture().trim().is_empty() {
+    if config.architecture().trim().is_empty()
+        || config.architecture().chars().any(char::is_whitespace)
+    {
         diagnostics.push(Diagnostic::error(
             "invalid_cuda_config",
-            "CUDA target architecture must not be empty",
+            "CUDA target architecture must be one non-empty compiler argument",
             None,
         ));
     }
-    if config.optimization_level().trim().is_empty() {
+    if config.optimization_level().trim().is_empty()
+        || config.optimization_level().chars().any(char::is_whitespace)
+        || !config.optimization_level().starts_with('-')
+    {
         diagnostics.push(Diagnostic::error(
             "invalid_cuda_config",
-            "CUDA optimization level must not be empty",
+            "CUDA optimization level must be one non-empty compiler flag such as -O3",
             None,
         ));
     }

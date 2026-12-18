@@ -102,6 +102,24 @@ fn invalid_cuda_configuration_is_a_structured_diagnostic() {
 }
 
 #[test]
+fn multiword_optimization_flags_are_config_diagnostics() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [4]);
+    let y = x.relu();
+    graph.output("y", &y);
+
+    let compilation = compile_graph(&graph);
+    let config = CudaConfig::new().with_optimization_level("-O3 -lineinfo");
+    let error = generate_cuda(&compilation, &config).unwrap_err();
+    assert!(
+        error
+            .diagnostics()
+            .iter()
+            .any(|diagnostic| diagnostic.code == "invalid_cuda_config")
+    );
+}
+
+#[test]
 fn manifest_is_deterministic() {
     let graph = Graph::new();
     let x = graph.input::<f32, _>("x", [4]);
