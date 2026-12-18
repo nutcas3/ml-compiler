@@ -27,7 +27,9 @@ impl Pass for AlgebraicSimplification {
 
     fn run(&self, ir: &mut CompilerIr, report: &mut PassReport) -> Result<(), Vec<Diagnostic>> {
         let result = rewrite_bypassing_nodes(ir, |_node, op, emitted| match op {
-            Op::Cast { input, dtype } if emitted[input.index()].ty.dtype == *dtype => Some(*input),
+            Op::Cast { input, dtype } if emitted_node(emitted, *input).ty.dtype == *dtype => {
+                Some(*input)
+            }
             _ => None,
         });
 
@@ -41,4 +43,11 @@ impl Pass for AlgebraicSimplification {
         }
         Ok(())
     }
+}
+
+fn emitted_node(emitted: &[crate::ir::Node], id: crate::ir::NodeId) -> &crate::ir::Node {
+    emitted
+        .iter()
+        .find(|node| node.id == id)
+        .expect("canonical operands are emitted before their consumers")
 }

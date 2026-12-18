@@ -58,9 +58,7 @@ fn live_nodes(ir: &CompilerIr) -> BTreeSet<NodeId> {
         if !keep.insert(node_id) {
             continue;
         }
-        if let Some(node) = ir.nodes.get(node_id.index())
-            && node.id == node_id
-        {
+        if let Some(node) = ir.node(node_id) {
             node.op.for_each_operand(|operand| worklist.push(operand));
         }
     }

@@ -124,7 +124,7 @@ fn emit_interface(manifest: &mut String, ir: &CompilerIr) {
     } else {
         manifest.push('\n');
         for (index, (name, node_id)) in ir.outputs().iter().enumerate() {
-            let node = &ir.nodes()[node_id.index()];
+            let node = ir.node(*node_id).expect("manifest node IDs are valid");
             emit_interface_tensor(manifest, name, node);
             if index + 1 == ir.outputs().len() {
                 manifest.push('\n');

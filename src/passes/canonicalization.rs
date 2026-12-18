@@ -76,9 +76,9 @@ fn is_noop_layout_op(_node: &crate::ir::Node, op: &Op, emitted: &[crate::ir::Nod
         | Op::Reshape {
             input,
             target_shape,
-        } => emitted[input.index()].ty.shape == *target_shape,
+        } => emitted_node(emitted, *input).ty.shape == *target_shape,
         Op::Transpose { input, permutation } => {
-            let rank = emitted[input.index()].ty.shape.len();
+            let rank = emitted_node(emitted, *input).ty.shape.len();
             permutation.len() == rank
                 && permutation
                     .iter()
@@ -87,6 +87,13 @@ fn is_noop_layout_op(_node: &crate::ir::Node, op: &Op, emitted: &[crate::ir::Nod
         }
         _ => false,
     }
+}
+
+fn emitted_node(emitted: &[crate::ir::Node], id: crate::ir::NodeId) -> &crate::ir::Node {
+    emitted
+        .iter()
+        .find(|node| node.id == id)
+        .expect("canonical operands are emitted before their consumers")
 }
 
 fn op_input(op: &Op) -> crate::ir::NodeId {

@@ -27,11 +27,17 @@ impl Pass for DirectiveResolution {
 
     fn run(&self, ir: &mut CompilerIr, report: &mut PassReport) -> Result<(), Vec<Diagnostic>> {
         let fuse_group_sizes = fuse_group_sizes(ir);
+        let input_nodes = ir
+            .nodes
+            .iter()
+            .filter(|node| matches!(node.op, Op::Input { .. }))
+            .map(|node| node.id)
+            .collect::<BTreeSet<_>>();
         let mut diagnostics = Vec::new();
 
         for (node, directives) in &mut ir.directives {
             validate_directives(*node, directives, &fuse_group_sizes, &mut diagnostics);
-            if matches!(ir.nodes[node.index()].op, Op::Input { .. }) && !directives.is_empty() {
+            if input_nodes.contains(node) && !directives.is_empty() {
                 diagnostics.push(Diagnostic::error(
                     "unsupported_directive_target",
                     "optimization directives on input nodes are not implemented because inputs do not have computation schedules",

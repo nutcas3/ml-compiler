@@ -7,11 +7,11 @@ pub(crate) struct RewriteResult {
     pub(crate) removed_nodes: Vec<NodeId>,
 }
 
-/// Rebuilds the IR densely while bypassing removable nodes.
+/// Rebuilds the IR while bypassing removable nodes and preserving surviving IDs.
 ///
 /// The callback receives the node, an operation whose operands have already been
-/// remapped to dense IDs, and all nodes emitted so far. Nodes carrying user
-/// directives are never considered for bypassing.
+/// remapped around bypassed producers, and all nodes emitted so far. Nodes
+/// carrying user directives are never considered for bypassing.
 pub(crate) fn rewrite_bypassing_nodes(
     ir: &mut CompilerIr,
     mut bypass: impl FnMut(&Node, &Op, &[Node]) -> Option<NodeId>,
@@ -40,14 +40,13 @@ pub(crate) fn rewrite_bypassing_nodes(
             continue;
         }
 
-        let new_id = NodeId::new(nodes.len());
         nodes.push(Node {
-            id: new_id,
+            id: node.id,
             op,
             ty: node.ty,
             provenance: node.provenance,
         });
-        id_map.insert(node.id, new_id);
+        id_map.insert(node.id, node.id);
     }
 
     let outputs = old_outputs
@@ -68,7 +67,7 @@ pub(crate) fn rewrite_bypassing_nodes(
     RewriteResult { removed_nodes }
 }
 
-/// Rebuilds the IR densely while keeping only the supplied node set.
+/// Rebuilds the IR while keeping only the supplied node set and preserving IDs.
 ///
 /// Callers must include every dependency of every kept node and every output in
 /// the keep set. Malformed references outside the set are left unchanged so
@@ -93,14 +92,13 @@ pub(crate) fn compact_nodes(
 
         let mut op = node.op.clone();
         op.map_operands(|operand| *id_map.get(&operand).unwrap_or(&operand));
-        let new_id = NodeId::new(nodes.len());
         nodes.push(Node {
-            id: new_id,
+            id: node.id,
             op,
             ty: node.ty,
             provenance: node.provenance,
         });
-        id_map.insert(node.id, new_id);
+        id_map.insert(node.id, node.id);
     }
 
     ir.outputs = old_outputs

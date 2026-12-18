@@ -159,3 +159,57 @@ fn dead_code_elimination_remaps_live_directives() {
     assert!(compilation.ir().directives().contains_key(&y.id()));
     assert_eq!(compilation.ir().outputs()[0].1, y.id());
 }
+
+#[test]
+fn rewrites_preserve_node_identity_across_compaction() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [2]);
+    let dead = x.relu();
+    let y = x.exp().no_fuse();
+    graph.output("y", &y);
+
+    let compilation = compile_graph(&graph);
+    assert_eq!(compilation.ir().outputs()[0].1, y.id());
+    assert!(compilation.ir().directives().contains_key(&y.id()));
+    assert_eq!(
+        compilation
+            .ir()
+            .nodes()
+            .iter()
+            .map(|node| node.id)
+            .collect::<Vec<_>>(),
+        vec![x.id(), y.id()]
+    );
+    assert!(
+        compilation
+            .reports()
+            .iter()
+            .find(|report| report.contract().name == "dead-code-elimination")
+            .unwrap()
+            .decisions()
+            .iter()
+            .any(|decision| decision.nodes() == [dead.id()])
+    );
+}
+
+#[test]
+fn canonicalization_does_not_reuse_removed_node_ids() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [2]);
+    let y = x.reshape([2]).transpose(&[0]).broadcast_to([2]);
+    graph.output("y", &y);
+
+    let compilation = compile_graph(&graph);
+    assert_eq!(compilation.ir().outputs()[0].1, x.id());
+    assert_eq!(compilation.ir().nodes()[0].id, x.id());
+    assert!(
+        compilation
+            .reports()
+            .iter()
+            .find(|report| report.contract().name == "canonicalization")
+            .unwrap()
+            .decisions()
+            .iter()
+            .any(|decision| decision.nodes() == [y.id()])
+    );
+}

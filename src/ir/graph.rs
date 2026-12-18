@@ -36,6 +36,10 @@ impl CompilerIr {
         &self.nodes
     }
 
+    pub(crate) fn node(&self, id: NodeId) -> Option<&Node> {
+        self.nodes.iter().find(|node| node.id == id)
+    }
+
     /// Returns graph outputs in registration order.
     #[must_use]
     pub fn outputs(&self) -> &[(String, NodeId)] {

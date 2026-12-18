@@ -28,5 +28,5 @@ pub(super) fn is_graph_output(ir: &CompilerIr, node: NodeId) -> bool {
 }
 
 pub(super) fn node_at(ir: &CompilerIr, id: NodeId) -> &Node {
-    &ir.nodes[id.index()]
+    ir.node(id).expect("node IDs in compiler IR are valid")
 }
