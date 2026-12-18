@@ -201,3 +201,25 @@ fn no_fuse_preserves_topological_kernel_launch_order() {
     assert_eq!(compilation.ir().schedules()[1].nodes(), &[a.id()]);
     assert_eq!(compilation.ir().schedules()[2].nodes(), &[b.id()]);
 }
+
+#[test]
+fn fused_kernel_schedules_wait_for_independent_operand_producers() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [2, 3]);
+    let w = graph.input::<f32, _>("w", [3, 4]);
+    let z = x.matmul(&w);
+    let bias_input = graph.input::<f32, _>("bias_input", [4]);
+    let bias_a = bias_input.relu();
+    let bias = bias_a.exp();
+    let y = z.add(&bias).relu();
+    graph.output("y", &y);
+
+    let compilation = compile_graph(&graph);
+    assert_eq!(compilation.ir().schedules().len(), 2);
+    assert_eq!(
+        compilation.ir().schedules()[0].nodes(),
+        &[bias_a.id(), bias.id()]
+    );
+    assert!(compilation.ir().schedules()[1].nodes().contains(&z.id()));
+    assert!(compilation.ir().schedules()[1].nodes().contains(&y.id()));
+}
