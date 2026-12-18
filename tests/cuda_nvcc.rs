@@ -181,6 +181,23 @@ fn unsuccessful_nvcc_exit_is_a_structured_diagnostic() {
 }
 
 #[test]
+fn successful_nvcc_without_output_is_a_structured_diagnostic() {
+    let temporary = TemporaryDirectory::new();
+    let fake_nvcc = write_fake_nvcc(temporary.path(), "#!/bin/sh\nexit 0\n");
+    let artifact = artifact();
+    let options = NvccOptions::new().with_nvcc_path(&fake_nvcc);
+
+    let error = compile_cuda_with_nvcc(&artifact, &options, temporary.path()).unwrap_err();
+
+    assert!(
+        error
+            .diagnostics()
+            .iter()
+            .any(|diagnostic| diagnostic.code == "nvcc_output_unavailable")
+    );
+}
+
+#[test]
 fn missing_nvcc_is_a_structured_diagnostic() {
     let temporary = TemporaryDirectory::new();
     let artifact = artifact();

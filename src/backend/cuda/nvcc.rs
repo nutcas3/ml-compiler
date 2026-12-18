@@ -132,10 +132,12 @@ impl NvccCompilation {
 
 /// Writes generated CUDA source and invokes `nvcc` without using a shell.
 ///
-/// Source generation itself remains pure and does not invoke external tools.
-/// This function is an explicit opt-in operation. Arguments are passed
-/// directly to the operating system, so paths and flags are not shell-expanded
-/// or shell-interpreted.
+/// `output_dir` is the artifact root. Source and binary files are written
+/// beneath its `cuda/` subdirectory, matching the paths recorded in the
+/// artifact manifest. Source generation itself remains pure and does not
+/// invoke external tools. This function is an explicit opt-in operation.
+/// Arguments are passed directly to the operating system, so paths and flags
+/// are not shell-expanded or shell-interpreted.
 ///
 /// # Errors
 ///
@@ -146,12 +148,12 @@ pub fn compile_cuda_with_nvcc(
     options: &NvccOptions,
     output_dir: impl AsRef<Path>,
 ) -> Result<NvccCompilation, CudaError> {
-    let output_dir = output_dir.as_ref();
-    fs::create_dir_all(output_dir).map_err(|error| {
+    let output_dir = output_dir.as_ref().join("cuda");
+    fs::create_dir_all(&output_dir).map_err(|error| {
         io_diagnostic(
             "nvcc_output_unavailable",
             "create the CUDA output directory",
-            output_dir,
+            &output_dir,
             &error,
         )
     })?;
@@ -189,6 +191,16 @@ pub fn compile_cuda_with_nvcc(
 
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    if output.status.success() && !output_path.is_file() {
+        return Err(CudaError::new(vec![Diagnostic::error(
+            "nvcc_output_unavailable",
+            format!(
+                "nvcc exited successfully but did not create expected output '{}'",
+                output_path.display()
+            ),
+            None,
+        )]));
+    }
     if !output.status.success() {
         let detail = stderr.trim();
         let detail = if detail.is_empty() {
