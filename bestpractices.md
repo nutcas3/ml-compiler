@@ -70,12 +70,44 @@ src/
     shape.rs            # broadcast/reshape/transpose execution
     cast.rs             # dtype conversion kernels
     layout.rs           # row-major indexing helpers
-  passes/               # deterministic compiler passes
+  passes/
+    mod.rs              # pass-module declarations and shared report types
+    manager.rs          # deterministic pass execution and validation
+    contract.rs         # pass contracts and IR-layer metadata
+    report.rs           # transformation decisions and outcomes
+    rewrite.rs          # deterministic graph rewrite helpers
+    canonicalization.rs # canonical graph normalization
+    algebraic.rs        # conservative algebraic simplification
+    dce.rs              # dependency-aware dead-code elimination
+    directives.rs       # directive normalization and conflict diagnostics
+    fusion/
+      mod.rs            # fusion facade
+      analysis.rs       # fusion pass orchestration
+      required.rs       # user-required fusion groups
+      automatic.rs      # automatic region discovery
+      legality.rs       # legality and profitability constraints
+      chain.rs          # consumer-chain utilities
+      decisions.rs      # rejected-edge reporting
+    schedule/
+      mod.rs            # schedule facade
+      analysis.rs       # schedule pass orchestration
+      builder.rs        # schedule construction and directive validation
+      ordering.rs       # dependency-ordered kernel launches
+      heuristics.rs     # default tile and boundary heuristics
   backend/cuda/
     mod.rs              # CUDA backend facade
     config.rs           # target and resource configuration
+    error.rs            # structured backend errors
     kernel.rs           # CUDA-specific kernel IR
-    lower.rs            # schedule-to-kernel lowering and validation
+    lower/
+      mod.rs            # lowering facade
+      pipeline.rs       # schedule-to-kernel lowering orchestration
+      classify.rs       # kernel-template classification
+      validation.rs     # configuration and static-shape validation
+      resources.rs      # launch and resource validation
+      constraints.rs    # user tile and memory constraints
+      inputs.rs         # external kernel-input collection
+      util.rs           # lowering lookup helpers
     artifact.rs         # source/manifest artifact generation API
     manifest.rs         # deterministic JSON manifest emission
     nvcc.rs             # optional external nvcc compilation
@@ -182,9 +214,9 @@ Pedantic Clippy warnings should normally be fixed rather than suppressed. Use ta
 - Do not weaken validation, deterministic behavior, or lint checks to silence failures.
 - Do not introduce numerically unsafe behavior silently; document or gate it behind explicit user control.
 
-## Future API work
+## Cross-phase API work
 
-When later phases add passes, scheduling, CUDA codegen, or agentic hooks:
+When extending passes, scheduling, CUDA codegen, runtime execution, or agentic hooks:
 
 - expose explicit configuration objects rather than long parameter lists;
 - keep pass ordering and transformation reports deterministic;
