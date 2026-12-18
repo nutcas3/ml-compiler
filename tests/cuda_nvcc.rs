@@ -7,7 +7,10 @@ use ml_compiler::{
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+static NEXT_TEMPORARY_ID: AtomicU64 = AtomicU64::new(0);
 
 struct TemporaryDirectory {
     path: PathBuf,
@@ -19,8 +22,9 @@ impl TemporaryDirectory {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
+        let sequence = NEXT_TEMPORARY_ID.fetch_add(1, Ordering::Relaxed);
         let path = std::env::temp_dir().join(format!(
-            "ml-compiler-nvcc-test-{}-{unique}",
+            "ml-compiler-nvcc-test-{}-{unique}-{sequence}",
             std::process::id()
         ));
         fs::create_dir_all(&path).unwrap();
