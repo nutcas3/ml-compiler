@@ -1,0 +1,272 @@
+use crate::backend::cuda::{CudaConfig, CudaError, CudaKernel, CudaKernelKind, CudaModule};
+use crate::compiler::Compilation;
+use crate::ir::{
+    CompilerIr, DType, Diagnostic, Dim, MemorySpace, Node, NodeId, Op, ReduceOp, Schedule,
+};
+use std::collections::BTreeSet;
+
+/// Lowers compiled schedule metadata into deterministic CUDA-specific kernel IR.
+///
+/// CUDA lowering currently requires static shapes. Symbolic dimensions,
+/// unsupported operations, unavailable memory-placement lowering, and target
+/// resource violations are reported as structured backend diagnostics.
+///
+/// # Errors
+///
+/// Returns [`CudaError`] when any schedule cannot be lowered into supported
+/// correctness-first CUDA kernel IR.
+pub fn lower_cuda(compilation: &Compilation, config: &CudaConfig) -> Result<CudaModule, CudaError> {
+    let ir = compilation.ir();
+    let mut diagnostics = Vec::new();
+    validate_static_ir(ir, &mut diagnostics);
+    if !diagnostics.is_empty() {
+        return Err(CudaError::new(diagnostics));
+    }
+
+    let mut kernels = Vec::new();
+    for schedule in ir.schedules() {
+        match lower_schedule(ir, schedule, config) {
+            Ok(kernel) => kernels.push(kernel),
+            Err(mut errors) => diagnostics.append(&mut errors),
+        }
+    }
+
+    if diagnostics.is_empty() {
+        Ok(CudaModule::new(kernels))
+    } else {
+        Err(CudaError::new(diagnostics))
+    }
+}
+
+fn lower_schedule(
+    ir: &CompilerIr,
+    schedule: &Schedule,
+    config: &CudaConfig,
+) -> Result<CudaKernel, Vec<Diagnostic>> {
+    let nodes = schedule.nodes();
+    let output = *nodes.last().expect("schedules contain at least one node");
+    let output_node = node_at(ir, output);
+    let output_shape = static_shape(&output_node.ty.shape).expect("static shapes prevalidated");
+    let mut diagnostics = Vec::new();
+
+    let kind = classify_kernel(ir, nodes, &mut diagnostics);
+    validate_memory_placements(ir, schedule, &mut diagnostics);
+
+    if schedule.shared_memory_estimate_bytes() > config.max_shared_memory_bytes() {
+        diagnostics.push(Diagnostic::error(
+            "cuda_resource_limit",
+            format!(
+                "schedule requires {} bytes of shared memory, exceeding the configured limit of {} bytes",
+                schedule.shared_memory_estimate_bytes(),
+                config.max_shared_memory_bytes()
+            ),
+            Some(output),
+        ));
+    }
+
+    let block_threads = match kind {
+        Some(CudaKernelKind::Elementwise | CudaKernelKind::Reduce) => {
+            config.max_block_threads().min(128)
+        }
+        Some(CudaKernelKind::Matmul) => {
+            matmul_block_threads(schedule, config, output, &mut diagnostics)
+        }
+        None => 0,
+    };
+
+    if matches!(
+        kind,
+        Some(CudaKernelKind::Elementwise | CudaKernelKind::Reduce)
+    ) && block_threads == 0
+    {
+        diagnostics.push(Diagnostic::error(
+            "cuda_resource_limit",
+            "the configured CUDA block-thread limit is zero",
+            Some(output),
+        ));
+    }
+
+    if !diagnostics.is_empty() {
+        return Err(diagnostics);
+    }
+
+    let Some(kind) = kind else {
+        return Err(vec![Diagnostic::error(
+            "unsupported_cuda_lowering",
+            "schedule could not be classified as a supported CUDA kernel template",
+            Some(output),
+        )]);
+    };
+
+    Ok(CudaKernel::new(
+        format!("mlc_kernel_{}", schedule.id().index()),
+        kind,
+        schedule.target(),
+        nodes.to_vec(),
+        kernel_inputs(ir, nodes),
+        output,
+        output_node.ty.dtype,
+        output_shape,
+        schedule.tile_sizes().to_vec(),
+        schedule.boundary_handling(),
+        block_threads,
+        schedule.shared_memory_estimate_bytes(),
+    ))
+}
+
+fn classify_kernel(
+    ir: &CompilerIr,
+    nodes: &[NodeId],
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Option<CudaKernelKind> {
+    if nodes.len() == 1 {
+        let node = node_at(ir, nodes[0]);
+        return match &node.op {
+            Op::Matmul { .. } => Some(CudaKernelKind::Matmul),
+            Op::Reduce { op, .. } => {
+                validate_reduce_lowering(node, *op, diagnostics);
+                Some(CudaKernelKind::Reduce)
+            }
+            Op::Unary { .. }
+            | Op::Binary { .. }
+            | Op::Cast { .. }
+            | Op::BroadcastTo { .. }
+            | Op::Reshape { .. }
+            | Op::Transpose { .. } => Some(CudaKernelKind::Elementwise),
+            Op::Input { .. } => {
+                diagnostics.push(Diagnostic::error(
+                    "unsupported_cuda_lowering",
+                    "input nodes do not require CUDA kernel lowering",
+                    Some(node.id),
+                ));
+                None
+            }
+        };
+    }
+
+    if nodes
+        .iter()
+        .all(|node| matches!(node_at(ir, *node).op, Op::Unary { .. } | Op::Binary { .. }))
+    {
+        return Some(CudaKernelKind::Elementwise);
+    }
+
+    diagnostics.push(Diagnostic::error(
+        "unsupported_cuda_lowering",
+        "only linear unary/binary fusion regions are supported by CUDA lowering",
+        nodes.first().copied(),
+    ));
+    None
+}
+
+fn validate_reduce_lowering(node: &Node, op: ReduceOp, diagnostics: &mut Vec<Diagnostic>) {
+    match (node.ty.dtype, op) {
+        (DType::F32, _) | (DType::I32, ReduceOp::Max | ReduceOp::Min) => {}
+        (DType::I32, ReduceOp::Sum) => diagnostics.push(Diagnostic::error(
+            "unsupported_cuda_lowering",
+            "i32 sum reduction is not lowered because the CPU reference uses checked-overflow semantics",
+            Some(node.id),
+        )),
+        (_, _) => diagnostics.push(Diagnostic::error(
+            "unsupported_cuda_lowering",
+            format!(
+                "reduction {} over dtype {} does not have a correctness-preserving CUDA lowering",
+                op, node.ty.dtype
+            ),
+            Some(node.id),
+        )),
+    }
+}
+
+fn validate_memory_placements(
+    ir: &CompilerIr,
+    schedule: &Schedule,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    for (node, space) in schedule.memory_placements() {
+        let supported = matches!(space, MemorySpace::Global | MemorySpace::Register);
+        if !supported {
+            diagnostics.push(Diagnostic::error(
+                "unsupported_cuda_memory_space",
+                format!(
+                    "memory space {space} is recorded in schedule metadata but is not implemented by CUDA lowering"
+                ),
+                Some(*node),
+            ));
+        }
+        if node_at(ir, *node).id != *node {
+            diagnostics.push(Diagnostic::error(
+                "invalid_cuda_schedule",
+                "schedule memory placement references a missing node",
+                Some(*node),
+            ));
+        }
+    }
+}
+
+fn matmul_block_threads(
+    schedule: &Schedule,
+    config: &CudaConfig,
+    output: NodeId,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> usize {
+    if schedule.tile_sizes().len() != 2 {
+        diagnostics.push(Diagnostic::error(
+            "invalid_cuda_schedule",
+            "matmul schedules must have exactly two output tile dimensions",
+            Some(output),
+        ));
+        return 0;
+    }
+    let threads = schedule.tile_sizes()[0].saturating_mul(schedule.tile_sizes()[1]);
+    if threads == 0 || threads > config.max_block_threads() {
+        diagnostics.push(Diagnostic::error(
+            "cuda_resource_limit",
+            format!(
+                "matmul tile requires {threads} block threads, exceeding the configured limit of {}",
+                config.max_block_threads()
+            ),
+            Some(output),
+        ));
+        return 0;
+    }
+    threads
+}
+
+fn kernel_inputs(ir: &CompilerIr, nodes: &[NodeId]) -> Vec<NodeId> {
+    let kernel_nodes = nodes.iter().copied().collect::<BTreeSet<_>>();
+    let mut inputs = BTreeSet::new();
+    for node in nodes {
+        for operand in node_at(ir, *node).op.operands() {
+            if !kernel_nodes.contains(&operand) {
+                inputs.insert(operand);
+            }
+        }
+    }
+    inputs.into_iter().collect()
+}
+
+fn validate_static_ir(ir: &CompilerIr, diagnostics: &mut Vec<Diagnostic>) {
+    for node in &ir.nodes {
+        if node
+            .ty
+            .shape
+            .iter()
+            .any(|dim| matches!(dim, Dim::Symbol(_)))
+        {
+            diagnostics.push(Diagnostic::error(
+                "unsupported_cuda_dynamic_shape",
+                "CUDA lowering currently requires statically known tensor shapes",
+                Some(node.id),
+            ));
+        }
+    }
+}
+
+fn static_shape(shape: &[Dim]) -> Option<Vec<usize>> {
+    shape.iter().map(Dim::as_const).collect()
+}
+
+fn node_at(ir: &CompilerIr, id: NodeId) -> &Node {
+    &ir.nodes[id.index()]
+}

@@ -35,12 +35,16 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod backend;
 mod compiler;
 mod dsl;
 mod interp;
 mod ir;
 mod passes;
 
+pub use backend::cuda::{
+    CudaConfig, CudaError, CudaKernel, CudaKernelKind, CudaModule, lower_cuda,
+};
 pub use compiler::{Compilation, CompileConfig, CompileError, compile};
 pub use dsl::{DtypeOf, Graph, Tensor};
 pub use interp::{InterpretError, RuntimeError, TensorData, TensorDataError, Value, interpret};

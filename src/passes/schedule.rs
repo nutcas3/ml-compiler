@@ -268,9 +268,13 @@ fn report_schedule(report: &mut PassReport, schedule: &Schedule, user_controlled
 }
 
 fn default_tile_sizes(shape: &[Dim]) -> Vec<usize> {
+    let default_extent = if shape.len() >= 2 { 16 } else { 128 };
     shape
         .iter()
-        .map(|dim| dim.as_const().map_or(128, |extent| extent.clamp(1, 128)))
+        .map(|dim| {
+            dim.as_const()
+                .map_or(default_extent, |extent| extent.clamp(1, default_extent))
+        })
         .collect()
 }
 
