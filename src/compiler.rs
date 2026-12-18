@@ -10,6 +10,7 @@ use std::fmt;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CompileConfig {
     validate_after_passes: bool,
+    capture_ir_snapshots: bool,
 }
 
 impl CompileConfig {
@@ -31,12 +32,26 @@ impl CompileConfig {
         self.validate_after_passes = enabled;
         self
     }
+
+    /// Returns whether pass reports capture before/after IR snapshots and diffs.
+    #[must_use]
+    pub fn capture_ir_snapshots(&self) -> bool {
+        self.capture_ir_snapshots
+    }
+
+    /// Returns a configuration with IR snapshot and diff capture enabled or disabled.
+    #[must_use]
+    pub fn with_ir_snapshots(mut self, enabled: bool) -> Self {
+        self.capture_ir_snapshots = enabled;
+        self
+    }
 }
 
 impl Default for CompileConfig {
     fn default() -> Self {
         Self {
             validate_after_passes: true,
+            capture_ir_snapshots: false,
         }
     }
 }
@@ -119,7 +134,10 @@ impl From<ValidationError> for CompileError {
 pub fn compile(graph: &Graph, config: &CompileConfig) -> Result<Compilation, CompileError> {
     graph.validate()?;
     let mut ir = CompilerIr::new(graph.nodes(), graph.outputs(), graph.directives());
-    let manager = PassManager::phase2(config.validate_after_passes());
+    let manager = PassManager::phase2(
+        config.validate_after_passes(),
+        config.capture_ir_snapshots(),
+    );
     let reports = manager.run(&mut ir)?;
     Ok(Compilation { ir, reports })
 }

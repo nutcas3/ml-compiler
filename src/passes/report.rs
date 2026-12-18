@@ -1,5 +1,6 @@
-use crate::ir::NodeId;
-use crate::passes::PassContract;
+use crate::ir::{CompilerIr, NodeId};
+use crate::passes::diff::diff_ir;
+use crate::passes::{IrDiff, PassContract};
 use std::fmt;
 
 /// Structured outcome of an attempted compiler transformation.
@@ -101,6 +102,9 @@ pub struct PassReport {
     nodes_before: usize,
     nodes_after: usize,
     validated: bool,
+    snapshot_before: Option<CompilerIr>,
+    snapshot_after: Option<CompilerIr>,
+    diff: Option<IrDiff>,
 }
 
 impl PassReport {
@@ -111,6 +115,9 @@ impl PassReport {
             nodes_before,
             nodes_after: nodes_before,
             validated: false,
+            snapshot_before: None,
+            snapshot_after: None,
+            diff: None,
         }
     }
 
@@ -120,9 +127,39 @@ impl PassReport {
         self.decisions.push(decision);
     }
 
-    pub(crate) fn finish(&mut self, nodes_after: usize, validated: bool) {
+    pub(crate) fn finish(
+        &mut self,
+        nodes_after: usize,
+        validated: bool,
+        snapshot_before: Option<CompilerIr>,
+        snapshot_after: Option<CompilerIr>,
+    ) {
         self.nodes_after = nodes_after;
         self.validated = validated;
+        self.diff = match (&snapshot_before, &snapshot_after) {
+            (Some(before), Some(after)) => Some(diff_ir(before, after)),
+            _ => None,
+        };
+        self.snapshot_before = snapshot_before;
+        self.snapshot_after = snapshot_after;
+    }
+
+    /// Returns the IR snapshot captured before the pass, when enabled.
+    #[must_use]
+    pub fn snapshot_before(&self) -> Option<&CompilerIr> {
+        self.snapshot_before.as_ref()
+    }
+
+    /// Returns the IR snapshot captured after the pass, when enabled.
+    #[must_use]
+    pub fn snapshot_after(&self) -> Option<&CompilerIr> {
+        self.snapshot_after.as_ref()
+    }
+
+    /// Returns the deterministic structural diff around the pass, when enabled.
+    #[must_use]
+    pub fn diff(&self) -> Option<&IrDiff> {
+        self.diff.as_ref()
     }
 
     /// Returns the contract declared by the pass.

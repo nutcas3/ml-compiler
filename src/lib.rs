@@ -56,4 +56,6 @@ pub use ir::{
     ValidationError,
 };
 
-pub use passes::{DecisionOutcome, IrLayer, PassContract, PassReport, TransformationDecision};
+pub use passes::{
+    DecisionOutcome, IrChange, IrDiff, IrLayer, PassContract, PassReport, TransformationDecision,
+};

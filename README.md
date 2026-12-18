@@ -34,7 +34,7 @@ The project is building toward a predictable, user-controllable GPU compiler. It
 - Canonicalization
 - Conservative algebraic simplification
 - Dead-code elimination
-- Structured pass reports
+- Structured pass reports with optional IR snapshots and deterministic structural diffs
 - User directive resolution and conflict diagnostics
 - Conservative fusion analysis for linear elementwise chains
 - Fusion of simple pointwise matmul epilogues, including broadcast operands such as bias vectors

@@ -33,18 +33,24 @@ pub(crate) trait Pass {
 pub(crate) struct PassManager {
     passes: Vec<Box<dyn Pass>>,
     validate_after_passes: bool,
+    capture_ir_snapshots: bool,
 }
 
 impl PassManager {
-    pub(crate) fn new(passes: Vec<Box<dyn Pass>>, validate_after_passes: bool) -> Self {
+    pub(crate) fn new(
+        passes: Vec<Box<dyn Pass>>,
+        validate_after_passes: bool,
+        capture_ir_snapshots: bool,
+    ) -> Self {
         validate_pass_dependencies(&passes);
         Self {
             passes,
             validate_after_passes,
+            capture_ir_snapshots,
         }
     }
 
-    pub(crate) fn phase2(validate_after_passes: bool) -> Self {
+    pub(crate) fn phase2(validate_after_passes: bool, capture_ir_snapshots: bool) -> Self {
         Self::new(
             vec![
                 Box::new(Canonicalization),
@@ -55,6 +61,7 @@ impl PassManager {
                 Box::new(ScheduleAnalysis),
             ],
             validate_after_passes,
+            capture_ir_snapshots,
         )
     }
 
@@ -63,6 +70,7 @@ impl PassManager {
         for pass in &self.passes {
             let contract = pass.contract();
             let mut report = PassReport::new(contract, ir.nodes.len());
+            let snapshot_before = self.capture_ir_snapshots.then(|| ir.clone());
             pass.run(ir, &mut report).map_err(ValidationError::new)?;
 
             if self.validate_after_passes {
@@ -75,7 +83,13 @@ impl PassManager {
                 }
             }
 
-            report.finish(ir.nodes.len(), self.validate_after_passes);
+            let snapshot_after = self.capture_ir_snapshots.then(|| ir.clone());
+            report.finish(
+                ir.nodes.len(),
+                self.validate_after_passes,
+                snapshot_before,
+                snapshot_after,
+            );
             reports.push(report);
         }
         Ok(reports)
@@ -152,6 +166,7 @@ mod tests {
                 Box::new(ExamplePass { name: "second" }),
             ],
             true,
+            false,
         );
         let mut ir = valid_ir();
         let reports = manager.run(&mut ir).unwrap();
@@ -165,6 +180,10 @@ mod tests {
     #[test]
     #[should_panic(expected = "depends on missing or later pass")]
     fn missing_pass_dependencies_are_rejected() {
-        let _ = PassManager::new(vec![Box::new(ExamplePass { name: "dependent" })], true);
+        let _ = PassManager::new(
+            vec![Box::new(ExamplePass { name: "dependent" })],
+            true,
+            false,
+        );
     }
 }

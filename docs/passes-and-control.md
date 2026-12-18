@@ -2,7 +2,7 @@
 
 This document defines the compiler's pass architecture and user-control model. The central goal is to make optimization decisions deterministic, inspectable, and overrideable.
 
-This document is architectural, but its initial pass-manager, directive, fusion-analysis, scheduling-metadata, and CUDA-lowering portions are now implemented. IR snapshots, timing metrics, advanced hardware resource modeling, reduction epilogue fusion, and broadcast-aware tree fusion remain design work.
+This document is architectural, but its initial pass-manager, directive, fusion-analysis, scheduling-metadata, and CUDA-lowering portions are now implemented. Timing metrics, advanced hardware resource modeling, reduction epilogue fusion, and broadcast-aware tree fusion remain design work.
 
 ## Problem Statement
 
@@ -25,8 +25,9 @@ The implemented pass manager provides:
 5. structured transformation reports
 6. stable diagnostics ordering
 7. deterministic node-count and validation metadata in reports
+8. optional before/after IR snapshots and deterministic structural diffs
 
-The broader design also requires pass-specific configuration, IR snapshots, and timing metrics. Those observability features are not implemented yet.
+The broader design also requires pass-specific configuration and timing metrics. Those observability features are not implemented yet.
 
 The pass manager should not silently catch and ignore pass failures. A pass failure is a compiler error unless the pass contract explicitly says otherwise.
 
@@ -252,7 +253,7 @@ Example classes:
 
 ## IR Snapshots and Diffs
 
-The compiler should optionally capture IR before and after each pass.
+The compiler can optionally capture IR before and after each pass through `CompileConfig::with_ir_snapshots(true)`. Captured snapshots live in the corresponding `PassReport`, and each report also exposes a deterministic structural diff when capture is enabled. Capture is disabled by default because snapshots can use significant memory for large graphs.
 
 Use cases:
 
@@ -261,16 +262,17 @@ Use cases:
 - explaining performance changes
 - future agentic analysis
 
-Snapshots should be controlled by configuration because they may use significant memory for large graphs.
-
-A diff should identify:
+A diff identifies:
 
 - added nodes
 - removed nodes
-- modified attributes
+- modified node attributes
+- added, removed, or retargeted outputs
 - changed fusion regions
 - changed schedule decisions
 - directive interactions
+
+Snapshot capture is in-memory only. Artifact serialization of snapshots and compact patch-style diffs remains future work.
 
 ## Determinism Rules
 
@@ -295,9 +297,10 @@ Initial implementation status:
 4. Transformation decisions produce structured reports.
 5. User constraints override compiler profitability decisions.
 6. Contradictory directives produce diagnostics.
-7. Identical input and configuration produce identical pass reports and output IR.
+7. Optional IR snapshots and structural diffs can be emitted for debugging.
+8. Identical input and configuration produce identical pass reports and output IR.
 
-Not yet complete against the broader design: configurable IR snapshots and diffs, pass timing metrics, pass-specific configuration, richer hardware resource modeling, reduction epilogue fusion, and broadcast-aware tree fusion.
+Not yet complete against the broader design: pass timing metrics, pass-specific configuration, artifact serialization for snapshots, richer hardware resource modeling, reduction epilogue fusion, and broadcast-aware tree fusion.
 
 ## Open Questions
 
