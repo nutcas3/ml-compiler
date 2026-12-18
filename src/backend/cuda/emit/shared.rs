@@ -59,7 +59,11 @@ pub(super) fn broadcast_coordinate_index_expr(
             continue;
         }
         let output_axis = offset + axis;
-        terms.push(format!("({} * {stride})", coordinates[output_axis]));
+        terms.push(format!(
+            "({} * {})",
+            coordinates[output_axis],
+            usize_literal(stride)
+        ));
     }
     if terms.is_empty() {
         Ok("0".to_string())
@@ -105,7 +109,9 @@ pub(super) fn transpose_index_expr(input_shape: &[usize], permutation: &[usize])
         .iter()
         .zip(strides)
         .filter(|(_, stride)| *stride != 0)
-        .map(|(output_axis, stride)| format!("(mlc_coord_{output_axis} * {stride})"))
+        .map(|(output_axis, stride)| {
+            format!("(mlc_coord_{output_axis} * {})", usize_literal(stride))
+        })
         .collect::<Vec<_>>();
     if terms.is_empty() {
         "0".to_string()
@@ -120,17 +126,22 @@ pub(super) fn emit_flat_thread_prologue(source: &mut String, output_shape: &[usi
         "    const size_t mlc_linear = static_cast<size_t>(blockIdx.x) * static_cast<size_t>(blockDim.x) + static_cast<size_t>(threadIdx.x);
 ",
     );
-    let _ = writeln!(source, "    if (mlc_linear < {total}) {{");
+    let _ = writeln!(source, "    if (mlc_linear < {}) {{", usize_literal(total));
     if !output_shape.is_empty() {
         source.push_str("        size_t mlc_remainder = mlc_linear;\n");
         let strides = row_major_strides(output_shape);
         for (axis, stride) in strides.iter().enumerate() {
             let _ = writeln!(
                 source,
-                "        const size_t mlc_coord_{axis} = mlc_remainder / {stride};"
+                "        const size_t mlc_coord_{axis} = mlc_remainder / {};",
+                usize_literal(*stride)
             );
             if axis + 1 < output_shape.len() {
-                let _ = writeln!(source, "        mlc_remainder %= {stride};");
+                let _ = writeln!(
+                    source,
+                    "        mlc_remainder %= {};",
+                    usize_literal(*stride)
+                );
             }
         }
     }
@@ -145,12 +156,21 @@ pub(super) fn linear_index_expr(coords: &[String], shape: &[usize]) -> String {
         .iter()
         .zip(strides)
         .filter(|(_, stride)| *stride != 0)
-        .map(|(coord, stride)| format!("({coord} * {stride})"))
+        .map(|(coord, stride)| format!("({coord} * {})", usize_literal(stride)))
         .collect::<Vec<_>>();
     if terms.is_empty() {
         "0".to_string()
     } else {
         terms.join(" + ")
+    }
+}
+
+pub(super) fn usize_literal(value: usize) -> String {
+    let largest_signed_literal = usize::try_from(i64::MAX).unwrap_or(usize::MAX);
+    if value <= largest_signed_literal {
+        value.to_string()
+    } else {
+        format!("{value}ULL")
     }
 }
 

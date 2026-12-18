@@ -264,3 +264,14 @@ fn float_to_integer_cast_uses_saturating_helper() {
     let source = cuda_source(&graph);
     assert!(source.contains("mlc_f32_to_i32_saturating(mlc_tensor_0[mlc_linear])"));
 }
+
+#[test]
+fn oversized_size_literals_are_emitted_with_explicit_unsigned_suffixes() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [usize::MAX]);
+    let y = x.sum_axes(&[0]);
+    graph.output("y", &y);
+
+    let source = cuda_source(&graph);
+    assert!(source.contains(&format!("mlc_reduce_0 < {}ULL", usize::MAX)));
+}

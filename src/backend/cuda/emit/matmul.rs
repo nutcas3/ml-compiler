@@ -1,6 +1,6 @@
 use super::shared::{
     binary_expression, broadcast_coordinate_index_expr, ctype, node_at, static_shape,
-    unary_expression,
+    unary_expression, usize_literal,
 };
 use crate::backend::cuda::CudaKernel;
 use crate::ir::{CompilerIr, Diagnostic, Node, NodeId, Op};
@@ -121,16 +121,30 @@ fn emit_matmul_prologue(
     tile_rows: usize,
     tile_columns: usize,
 ) {
-    let _ = writeln!(source, "    constexpr size_t mlc_rows = {rows};");
-    let _ = writeln!(source, "    constexpr size_t mlc_columns = {columns};");
-    let _ = writeln!(source, "    constexpr size_t mlc_inner = {inner};");
     let _ = writeln!(
         source,
-        "    const size_t mlc_row = static_cast<size_t>(blockIdx.y) * {tile_rows} + static_cast<size_t>(threadIdx.y);"
+        "    constexpr size_t mlc_rows = {};",
+        usize_literal(rows)
     );
     let _ = writeln!(
         source,
-        "    const size_t mlc_column = static_cast<size_t>(blockIdx.x) * {tile_columns} + static_cast<size_t>(threadIdx.x);"
+        "    constexpr size_t mlc_columns = {};",
+        usize_literal(columns)
+    );
+    let _ = writeln!(
+        source,
+        "    constexpr size_t mlc_inner = {};",
+        usize_literal(inner)
+    );
+    let _ = writeln!(
+        source,
+        "    const size_t mlc_row = static_cast<size_t>(blockIdx.y) * {} + static_cast<size_t>(threadIdx.y);",
+        usize_literal(tile_rows)
+    );
+    let _ = writeln!(
+        source,
+        "    const size_t mlc_column = static_cast<size_t>(blockIdx.x) * {} + static_cast<size_t>(threadIdx.x);",
+        usize_literal(tile_columns)
     );
     source.push_str(
         "    if (mlc_row < mlc_rows && mlc_column < mlc_columns) {
@@ -146,7 +160,7 @@ fn emit_matmul_accumulation(source: &mut String, facts: &MatmulFacts) {
         "            mlc_acc = __fadd_rn(mlc_acc, __fmul_rn(mlc_tensor_{}[mlc_row * mlc_inner + mlc_k], mlc_tensor_{}[mlc_k * {} + mlc_column]));",
         facts.lhs.index(),
         facts.rhs.index(),
-        facts.rhs_columns
+        usize_literal(facts.rhs_columns)
     );
     source.push_str(
         "        }

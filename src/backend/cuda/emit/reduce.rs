@@ -1,4 +1,6 @@
-use super::shared::{ctype, emit_flat_thread_prologue, linear_index_expr, node_at, static_shape};
+use super::shared::{
+    ctype, emit_flat_thread_prologue, linear_index_expr, node_at, static_shape, usize_literal,
+};
 use crate::backend::cuda::CudaKernel;
 use crate::ir::{CompilerIr, DType, Diagnostic, NodeId, Op, ReduceOp};
 use std::collections::BTreeSet;
@@ -114,7 +116,8 @@ fn emit_reduction_loops(
     let extent = input_shape[reduction_axis];
     let _ = writeln!(
         source,
-        "{padding}for (size_t mlc_reduce_{reduction_axis} = 0; mlc_reduce_{reduction_axis} < {extent}; ++mlc_reduce_{reduction_axis}) {{"
+        "{padding}for (size_t mlc_reduce_{reduction_axis} = 0; mlc_reduce_{reduction_axis} < {}; ++mlc_reduce_{reduction_axis}) {{",
+        usize_literal(extent)
     );
     emit_reduction_loops(
         source,
