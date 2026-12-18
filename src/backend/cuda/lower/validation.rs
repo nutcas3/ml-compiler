@@ -1,4 +1,7 @@
 use crate::backend::cuda::CudaConfig;
+
+pub(super) const MAX_CUDA_TENSOR_RANK: usize = 32;
+
 use crate::ir::{CompilerIr, Diagnostic, Dim};
 
 pub(super) fn validate_config(config: &CudaConfig, diagnostics: &mut Vec<Diagnostic>) {
@@ -54,6 +57,17 @@ pub(super) fn validate_static_ir(ir: &CompilerIr, diagnostics: &mut Vec<Diagnost
         }
 
         let shape = static_shape(&node.ty.shape).expect("static dimensions prevalidated");
+        if shape.len() > MAX_CUDA_TENSOR_RANK {
+            diagnostics.push(Diagnostic::error(
+                "unsupported_cuda_shape",
+                format!(
+                    "tensor rank {} exceeds the conservative CUDA lowering limit of {MAX_CUDA_TENSOR_RANK}",
+                    shape.len()
+                ),
+                Some(node.id),
+            ));
+            continue;
+        }
         let elements = shape
             .iter()
             .try_fold(1usize, |total, extent| total.checked_mul(*extent));

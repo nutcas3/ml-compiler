@@ -245,7 +245,7 @@ AGENTS.md           project verification and maintenance notes
 ## Current Limitations
 
 - GPU runtime execution, device memory management, and benchmarking are not implemented yet.
-- CUDA lowering requires static, non-zero tensor shapes.
+- CUDA lowering requires static, non-zero tensor shapes and conservatively rejects ranks above 32.
 - Fusion is limited to conservative linear elementwise chains and simple pointwise matmul epilogues.
 - Reductions use serial deterministic per-output-element loops rather than optimized parallel tree reductions.
 - Matmul currently supports rank-2 `f32` tensors and uses a simple output-tiled global-memory kernel.

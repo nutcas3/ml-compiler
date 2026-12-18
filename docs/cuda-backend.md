@@ -336,7 +336,7 @@ Decided in the initial implementation:
 - output pointers precede const input pointers, and inputs are ordered by stable node ID
 - CUDA source is exposed as a user-inspectable artifact
 - launch geometry belongs in machine-readable metadata rather than hidden host code for now
-- unsupported memory placements, dynamic shapes, zero-sized tensors, invalid launch geometry, excessive kernel parameters, and unimplemented tile control are diagnostics rather than silent behavior changes
+- unsupported memory placements, dynamic shapes, zero-sized tensors, tensor ranks above 32, invalid launch geometry, excessive kernel parameters, and unimplemented tile control are diagnostics rather than silent behavior changes
 - reduction and matmul accumulation use fixed serial order until numerical policy can represent alternatives
 - host optimization configuration is limited to exact `-O0` through `-O3` values
 

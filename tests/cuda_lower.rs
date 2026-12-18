@@ -290,3 +290,25 @@ fn checked_integer_sum_is_not_miscompiled() {
             .any(|diagnostic| diagnostic.code == "unsupported_cuda_lowering")
     );
 }
+
+#[test]
+fn excessive_tensor_rank_is_a_structured_backend_diagnostic() {
+    let accepted = Graph::new();
+    let x = accepted.input::<f32, _>("x", vec![1; 32]);
+    let y = x.relu();
+    accepted.output("y", &y);
+    lower_cuda(&compile_graph(&accepted), &CudaConfig::new()).unwrap();
+
+    let rejected = Graph::new();
+    let x = rejected.input::<f32, _>("x", vec![1; 33]);
+    let y = x.relu();
+    rejected.output("y", &y);
+    let error = lower_cuda(&compile_graph(&rejected), &CudaConfig::new()).unwrap_err();
+    assert!(
+        error
+            .diagnostics()
+            .iter()
+            .any(|diagnostic| diagnostic.code == "unsupported_cuda_shape"
+                && diagnostic.message.contains("rank 33"))
+    );
+}
