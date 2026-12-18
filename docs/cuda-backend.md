@@ -1,8 +1,8 @@
 # CUDA C++ Backend
 
-The first executable backend generates CUDA C++ source. Direct PTX generation, MLIR lowering, and runtime kernel synthesis are possible future extensions but are not part of the initial backend.
+The first executable backend generates CUDA C++ source. Direct PTX generation, MLIR lowering, NVRTC, runtime loading, and runtime kernel synthesis are possible future extensions but are not part of the implemented backend.
 
-This document is architectural, but the initial backend is now implemented. The implemented subset covers static-shape elementwise operations, serial deterministic reductions, rank-2 `f32` matmul, simple pointwise matmul epilogue fusion, boundary predication, deterministic source and manifest generation, backend diagnostics, and optional external `nvcc` compilation. Shared-memory lowering, optimized parallel reductions, tensor cores, runtime execution, and benchmarking remain future work.
+The initial backend is implemented for a deliberately narrow correctness-first subset: static-shape elementwise and layout operations, serial deterministic reductions, rank-2 `f32` matmul, simple pointwise matmul-epilogue fusion, boundary predication, deterministic source and manifest generation, structured backend diagnostics, and optional external `nvcc` compilation. Shared-memory lowering, optimized parallel reductions, tensor cores, runtime execution, and benchmarking remain future work.
 
 ## Backend Goals
 
@@ -15,24 +15,29 @@ This document is architectural, but the initial backend is now implemented. The 
 
 ## Input and Output Boundary
 
-Input to the backend:
+Implemented input to the backend:
 
-- validated GPU kernel IR
-- target CUDA architecture configuration
-- numerical compilation policy
-- artifact output configuration
+- a deterministic `Compilation` containing validated IR, fusion regions, schedules, and pass reports
+- `CudaConfig` target and resource configuration
 
-Output from the backend:
+Implemented output from source generation:
 
-- CUDA C++ source files
-- optional `nvcc` compilation commands
-- machine-readable artifact manifest
-- IR and pass-report snapshots when enabled
-- optional PTX or cubin when compilation is available
+- CUDA-specific kernel IR in dependency launch order
+- deterministic CUDA C++ source text
+- deterministic machine-readable manifest text
+- structured `CudaError` diagnostics for unsupported programs
+
+Implemented output from optional external compilation:
+
+- `cuda/kernels.cu`
+- `cuda/kernels.cubin` or `cuda/kernels.ptx`
+- the exact process arguments, standard output, standard error, and artifact paths in `NvccCompilation`
+
+IR snapshots, pass-report snapshots, benchmark artifacts, and a complete on-disk compiler artifact bundle are later runtime/artifact-phase work.
 
 ## Artifact Layout
 
-Proposed artifact layout:
+Long-term artifact layout:
 
 ```text
 target/mlc-artifacts/
@@ -50,171 +55,177 @@ target/mlc-artifacts/
     candidate-results.json
 ```
 
-The exact filenames can change, but artifacts must be organized enough to connect source, IR, compiler decisions, binary outputs, and benchmark measurements. In the current implementation, source and manifest text are returned in memory by `generate_cuda`; the optional `compile_cuda_with_nvcc` API writes `kernels.cu` and the requested binary beneath `<artifact-root>/cuda/`.
+The current implementation does not write that complete bundle automatically. `generate_cuda` returns source and manifest text in memory. `compile_cuda_with_nvcc` treats its output argument as an artifact root and writes only the CUDA source plus requested binary beneath `<artifact-root>/cuda/`. Callers can persist the returned manifest as `<artifact-root>/manifest.json` if they want the layout above. Manifest paths are artifact-relative so source, binary artifacts, compiler decisions, and future benchmark measurements can be connected unambiguously.
 
 ## Generated Source Structure
 
-Generated CUDA C++ should be readable and predictable.
+Generated CUDA C++ is readable and predictable. The implemented file structure is:
 
-A generated file should contain:
+1. target and numerical-policy provenance comments
+2. required CUDA/C++ includes
+3. small device helper functions for operations whose CPU-reference semantics need explicit encoding
+4. one `extern "C" __global__` kernel per lowered schedule
+5. explicit output and input pointer parameter lists
+6. no hidden host-side launcher or memory-management behavior
 
-1. target and compiler provenance comments
-2. required CUDA includes
-3. kernel parameter structures or explicit parameter lists
-4. generated `__global__` kernels
-5. optional device helper functions
-6. no hidden host-side behavior unless explicitly generated
+Each kernel is preceded by deterministic comments recording its generated name, kernel kind, schedule target, and covered IR nodes. These comments are diagnostic metadata, not semantic control.
 
-Generated kernels should include comments connecting them back to IR node or region identities. These comments are diagnostic metadata, not semantic control.
-
-Example conceptual structure:
+Conceptual structure:
 
 ```cpp
 // generated by ml-compiler
 // target: sm_80
-// kernel region: region_12
-// fusion decision: user_required
+// fast_math: false
 
-extern "C" __global__ void mlc_kernel_12(/* parameters */) {
+extern "C" __global__ void mlc_kernel_0(
+    float* __restrict__ output,
+    const float* __restrict__ input
+) {
     // generated body
 }
 ```
 
-The exact ABI is an implementation decision, but it must be stable within a compiler version and recorded in the manifest.
+The implemented ABI orders the output pointer first, followed by const input pointers ordered by stable node ID. Launch geometry is recorded in the manifest rather than emitted as host code.
 
-## Initial Kernel Templates
+## Implemented Kernel Templates
 
-The first backend uses a small set of correctness-first templates. The implemented templates use explicit parameter lists, flat elementwise indexing, serial per-output-element reduction loops, and output-tiled global-memory matmul. Shared-memory tiling, optimized tree reductions, tensor cores, and vectorized memory access remain future work. Explicit tile directives are currently honored for matmul output tiles and rejected for elementwise or reduction kernels rather than silently ignored.
+The backend uses a small set of correctness-first templates. All templates use explicit parameter lists and boundary predication. CUDA thread/block indices are widened to `size_t` before multiplication so large-grid indexing cannot overflow 32-bit unsigned arithmetic.
 
-### Elementwise Kernel
+### Elementwise and Layout Kernel
 
-Supports fused pointwise chains and broadcasting.
+Implemented for:
 
-Required features:
+- unary and binary pointwise operations over `f32`
+- fused linear pointwise chains
+- broadcasting operands
+- casts between implemented scalar dtypes
+- `BroadcastTo`, `Reshape`, and `Transpose` as copy-style layout kernels
 
-- flat or multi-dimensional indexing
-- boundary predication
-- explicit input/output pointers
-- broadcast index reconstruction
-- simple vectorization only when alignment and layout are known
+The implementation uses one thread per output element, flat row-major indexing, coordinate reconstruction, and broadcast index projection. Intermediate values inside a legal fused chain remain in registers.
+
+Integer pointwise arithmetic is intentionally rejected because the CPU reference uses checked-overflow and division-error semantics that the current CUDA template does not implement.
 
 ### Reduction Kernel
 
-Supports sum and mean initially.
+Implemented for statically shaped reductions supported by the frontend and IR, subject to dtype restrictions:
 
-Required features:
+- `f32` sum, mean, max, and min
+- `i32` max and min
 
-- deterministic reduction strategy option
-- explicit accumulation dtype
-- block-level reduction structure
-- correct handling of non-power-of-two sizes
-- boundary predication
+The current implementation uses one thread per output element and a serial loop over reduced axes in deterministic axis order. This intentionally preserves the CPU reference accumulation order instead of introducing a parallel tree reduction whose floating-point reassociation could change results. Non-power-of-two extents and partial outputs are handled naturally by the same serial loop.
 
-Tree reduction order can change floating-point rounding. This must be represented in numerical policy and pass reports.
+Optimized block-level reductions, warp reductions, configurable reduction strategies, vectorized loads, and explicit accumulation-dtype selection remain future work. They must be represented in kernel IR and numerical policy before being enabled because they can change floating-point rounding order.
 
 ### Matmul Kernel
 
-Starts with a simple tiled matmul implementation.
+Implemented for rank-2 `f32` matmul.
 
-Required features:
+The implementation uses:
 
-- explicit accumulation dtype
-- configurable tile sizes
-- boundary guards
-- optional shared-memory tiling
-- epilogue fusion extension point
+- one thread per output element
+- two-dimensional output tiles derived from schedule metadata
+- global-memory operand loads
+- a serial ascending contraction loop
+- boundary guards for non-divisible matrix extents
+- explicit `__fadd_rn` and `__fmul_rn` operations so CUDA contraction cannot silently change the documented accumulation order
 
-Tensor cores and advanced swizzled layouts are explicitly out of scope for the first implementation.
+Shared-memory tiling, tensor cores, swizzled layouts, vectorized memory access, and advanced occupancy-aware tiling remain future work.
 
-### Epilogue Fusion
+### Matmul Epilogue Fusion
 
-Elementwise operations after matmul or reduction can be fused when legal and requested or selected.
+Implemented for simple legal pointwise chains after matmul, including broadcast operands such as bias vectors. The epilogue is represented structurally through fusion regions and CUDA kernel node lists; it is not string-appended opportunistically during source emission.
 
-Examples:
+Examples in the supported subset:
 
 - matmul plus bias addition
 - matmul plus ReLU
-- reduction scaling
-- pointwise normalization epilogue when legal
+- matmul plus chains of unary or binary pointwise operations that preserve the matmul output shape
 
-The epilogue structure should be explicit in kernel IR rather than string-appended opportunistically during source emission.
+Reduction epilogues, multi-use fusion trees, and pointwise operations that would duplicate arithmetic across multiple consumers are not currently fused.
 
 ## Compilation Configuration
 
-The backend must record target information such as:
+Implemented `CudaConfig` fields:
 
-- CUDA compute capability
-- GPU architecture flag
-- CUDA toolkit version if compilation is performed
-- optimization level
+- CUDA architecture, default `sm_80`
+- host optimization level, exactly one of `-O0`, `-O1`, `-O2`, or `-O3`
+- maximum block threads, with an architectural upper bound of 1024
+- maximum shared-memory bytes
+- explicit fast-math boolean, disabled by default
+
+The restrictive optimization-level allowlist is intentional. It prevents fast-math, fmad-control, debug, line-info, or other numerically or tool-chain-significant flags from being hidden in a generic optimization string. Fast math is possible only through `CudaConfig::with_fast_math(true)` and is recorded in both generated source comments and the manifest.
+
+Not currently represented:
+
+- CUDA toolkit version
 - debug or line-info settings
-- floating-point compilation flags
-- maximum shared memory target
-- register budget if specified
+- register budget
+- large kernel-parameter support introduced in newer CUDA toolkits
+- configurable accumulation dtype
+- multiple numerical reduction strategies
 
-No floating-point fast-math mode should be enabled merely because it is common. Any precision-changing compiler flag requires explicit configuration and must appear in the artifact manifest.
+These should become explicit configuration fields if needed rather than being smuggled through opaque flag strings.
 
 ## External Compilation Strategy
 
-Initial compilation may invoke `nvcc` as an external process.
-
-Conceptual command:
+External compilation invokes `nvcc` directly without a shell. Conceptual commands are:
 
 ```text
-nvcc -arch=<target> -cubin kernels.cu -o kernels.cubin
+nvcc -arch=<target> -O<level> -cubin kernels.cu -o kernels.cubin
+nvcc -arch=<target> -O<level> -ptx kernels.cu -o kernels.ptx
 ```
 
-or:
+When fast math is explicitly enabled, `--use_fast_math` is added as a separate recorded argument. Paths and flags are passed as operating-system arguments and are not shell-expanded.
 
-```text
-nvcc -arch=<target> -ptx kernels.cu -o kernels.ptx
-```
+Compilation is optional. Source generation and snapshot tests do not require `nvcc` or NVIDIA hardware. On the current development machine `nvcc` is unavailable, so process construction, artifact layout, missing-tool behavior, compiler failures, missing outputs, fast-math propagation, and successful-output handling are tested with a fake executable rather than a real CUDA toolchain.
 
-The backend should treat compilation as optional. Source generation must be testable without `nvcc`.
-
-Later implementation may add NVRTC support, but that decision should be made after the external-tool path is stable.
+NVRTC remains a possible later addition after the external-tool path and runtime boundary are stable.
 
 ## Runtime Boundary
 
-Runtime execution is not part of the initial backend milestone. A later runtime can:
+Runtime execution is not part of the implemented backend. A later runtime can:
 
 - load cubin or PTX through the CUDA driver API
 - allocate device buffers
 - copy inputs and outputs
-- launch kernels
+- launch kernels in manifest order on a stream
 - measure timing
-- validate outputs
+- validate outputs against the CPU reference
 
-A Rust crate such as `cudarc` is a plausible future implementation option, but no dependency decision is made in this architecture phase.
+A Rust crate such as `cudarc` is a plausible future implementation option, but no dependency decision has been made.
 
 ## Correctness-First Policy
 
-The first CUDA backend should prefer simple correct code over sophisticated optimization.
+The backend deliberately prefers simple correct code over sophisticated optimization.
 
-Examples:
+Implemented consequences:
 
-- use explicit boundary checks rather than assuming divisible shapes
-- avoid vectorized memory access until alignment analysis exists
-- avoid tensor-core fragments until correctness infrastructure exists
-- avoid implicit fast-math behavior
-- use straightforward shared-memory tiling before advanced swizzling
+- boundary checks are always generated rather than assuming divisible shapes
+- vectorized memory access is absent until alignment analysis exists
+- tensor-core fragments are absent until correctness infrastructure exists
+- fast math is disabled unless explicitly enabled
+- reductions and matmul accumulation use fixed serial ordering
+- shared-memory placement requests are rejected until lowering exists
+- fused graph outputs are materialized by separate kernels when required by graph semantics
 
 Performance work should proceed incrementally with measurable validation.
 
 ## Numerical Semantics in Generated CUDA
 
-Generated CUDA must reflect the compiler's numerical policy.
+Generated CUDA reflects the current conservative numerical policy.
 
-Rules:
+Implemented rules:
 
-- accumulation dtype is explicit
-- precision-changing intrinsics require opt-in
-- reassociation requires opt-in
-- fast-math compilation flags require opt-in
-- reduction ordering is visible in kernel IR
-- fused multiply-add behavior is documented if the target compiler may contract operations
+- accumulation dtype is explicit in generated code (`float` for the implemented matmul/reduction subset)
+- serial reduction and matmul accumulation order is fixed and visible in generated source
+- floating-point arithmetic uses `__fadd_rn`, `__fsub_rn`, `__fmul_rn`, or `__fdiv_rn` where contraction or reassociation could otherwise change rounding behavior
+- precision-changing fast-math compilation requires explicit opt-in and is recorded
+- floating-to-integer conversion explicitly implements Rust-style saturating conversion semantics
+- integer arithmetic with checked CPU-reference overflow semantics is rejected rather than approximated
 
-If CUDA compiler behavior can introduce contraction or approximate operations, the manifest should record relevant flags and the verification policy should account for them.
+CUDA math-library functions such as `expf`, `logf`, `sqrtf`, and `tanhf` are not guaranteed to be bit-identical to the host CPU reference on every platform. GPU-versus-CPU numerical comparison policy is therefore part of the later runtime verification milestone.
+
+Reassociation, approximate intrinsics, reduced-precision accumulation, tensor-core accumulation, and parallel reduction ordering remain impossible unless future compiler configuration makes them explicit.
 
 ## Lowering Examples
 
@@ -229,7 +240,7 @@ c = a * b
 d = relu(c)
 ```
 
-If fused, the generated kernel should load the required inputs once per output element and directly compute the chain without materializing `c` in global memory.
+If fused, the generated kernel loads the required inputs once per output element and directly computes the chain without materializing `c` in global memory.
 
 ### Matmul Epilogue
 
@@ -240,47 +251,58 @@ z = matmul(x, w)
 y = relu(z + bias)
 ```
 
-If legally fused, the matmul kernel computes an output tile and applies bias addition plus activation before writing the final result. Whether intermediate `z` exists in global memory must be explicit in the schedule and kernel IR.
+If legally fused, the matmul kernel computes one output element per thread, applies bias addition plus activation in registers, and writes only the final result. If `z` is also a graph output, fusion across that boundary is rejected so `z` remains materialized by a separate kernel.
 
 ## Error Cases
 
-The backend must reject or report:
+The backend rejects or reports:
 
 - operations without CUDA lowering
-- unsupported dynamic-shape combinations
-- illegal tile configurations
-- shared-memory requests beyond target limits
-- contradictory memory-placement directives
+- symbolic or otherwise dynamic shapes
+- zero-sized tensors
+- tensor element-count overflow
 - unsupported dtype operations
-- unsupported layout transformations
-- kernel parameter count or size limits
+- checked integer arithmetic whose CUDA lowering would change reference semantics
+- invalid or unsupported tile configurations
+- shared-memory requests beyond configured limits
+- memory placements the current lowering cannot implement
+- invalid grid or block launch geometry
+- kernel parameter requirements above the conservative 4 KiB budget
+- malformed target or optimization configuration
+- malformed CUDA kernel IR discovered during emission
 
-Unsupported cases must be explicit compiler diagnostics, not malformed CUDA source.
+The 4 KiB parameter budget is conservative because older CUDA toolkits limit kernel parameters to 4,096 bytes and the toolkit version is not currently modeled. Newer CUDA versions can support larger kernel parameters on suitable architectures, but that capability must be represented explicitly before the compiler relies on it.
+
+Unsupported cases are structured compiler diagnostics, not malformed CUDA source or silent behavior changes.
 
 ## Snapshot Testing Strategy
 
-Because local GPU execution may not be available, CUDA generation should be testable through deterministic source snapshots.
+CUDA generation is tested through deterministic source snapshots and targeted source assertions on machines without CUDA hardware.
 
-Snapshot tests can validate:
+Tests validate:
 
-- kernel names
+- kernel names and deterministic ordering
 - parameter ordering
-- indexing expressions
+- indexing expressions and widened thread-index arithmetic
 - boundary guards
-- synchronization placement
+- broadcast and transpose coordinate projection
+- reduction loop structure
+- matmul accumulation order
 - generated epilogue structure
-- target-specific preprocessor or compilation configuration
+- graph-output materialization at fusion boundaries
+- deterministic output for identical input and configuration
 
-Snapshot tests should avoid overfitting to formatting. A stable pretty-printing strategy is important.
+Snapshot tests avoid overfitting to unrelated formatting where practical, while one end-to-end source snapshot pins the exact emission shape for a representative fused kernel.
 
 ## Development on macOS
 
-The current development machine is macOS and may not have CUDA hardware or `nvcc`. Therefore:
+The current development machine is macOS and does not provide CUDA hardware or `nvcc`. Therefore:
 
-- CUDA execution must be optional
-- generated-source tests must not require CUDA
-- `nvcc` compile tests must be gated on tool availability
-- numerical comparisons against GPU output require a suitable NVIDIA machine
+- CUDA execution is optional and not implemented yet
+- generated-source tests do not require CUDA
+- external-process behavior is tested with a fake executable
+- real `nvcc` compile validation requires a suitable CUDA toolkit machine
+- numerical comparisons against GPU output require suitable NVIDIA hardware
 
 The compiler architecture must not assume that the development machine and target machine are the same.
 
@@ -288,15 +310,19 @@ The compiler architecture must not assume that the development machine and targe
 
 Initial implementation status:
 
-1. CUDA C++ is generated for correctness-first elementwise operations.
+1. CUDA C++ is generated for correctness-first elementwise and layout operations.
 2. CUDA C++ is generated for serial deterministic reduction patterns.
 3. CUDA C++ is generated for a simple output-tiled matmul and supported pointwise epilogues.
 4. Generated source is deterministic for identical input and configuration.
 5. Generated kernels include boundary predication.
 6. Compilation flags and target architecture are recorded in the manifest.
-7. `nvcc` compilation is optional rather than mandatory for tests; local tests use a fake executable because `nvcc` is unavailable on this machine.
-8. Unsupported operations produce diagnostics instead of invalid CUDA.
-9. GPU execution tests remain future work and must be cleanly gated behind CUDA hardware availability.
+7. `nvcc` compilation is optional rather than mandatory for tests.
+8. Unsupported operations and resource violations produce diagnostics instead of invalid CUDA.
+9. Kernel launch indexing avoids 32-bit overflow in generated coordinate calculations.
+10. Numerically significant compilation flags cannot be hidden in opaque configuration strings.
+11. GPU execution tests remain future work and must be cleanly gated behind CUDA hardware availability.
+
+The real-`nvcc` compile criterion remains partially validated: command construction and behavior are tested, but no real CUDA toolkit exists on the current development machine.
 
 ## Implementation Decisions and Open Questions
 
@@ -306,10 +332,15 @@ Decided in the initial implementation:
 - one `.cu` source artifact contains all kernels with clear kernel sections
 - output pointers precede const input pointers, and inputs are ordered by stable node ID
 - CUDA source is exposed as a user-inspectable artifact
-- unsupported memory placements, dynamic shapes, zero-sized tensors, invalid launch geometry, and unimplemented tile control are diagnostics rather than silent behavior changes
+- launch geometry belongs in machine-readable metadata rather than hidden host code for now
+- unsupported memory placements, dynamic shapes, zero-sized tensors, invalid launch geometry, excessive kernel parameters, and unimplemented tile control are diagnostics rather than silent behavior changes
+- reduction and matmul accumulation use fixed serial order until numerical policy can represent alternatives
+- host optimization configuration is limited to exact `-O0` through `-O3` values
 
 Open questions:
 
-- Should NVRTC be supported in addition to `nvcc`? Initial recommendation: yes eventually, but only after external compilation works.
+- Should CUDA toolkit version become part of `CudaConfig` so large kernel-parameter support can be used safely?
+- Should NVRTC be supported in addition to `nvcc`? Initial recommendation: yes eventually, but only after external compilation and runtime execution are stable.
 - Should future runtime artifacts use packed parameter structs for large kernels? This can be reconsidered when runtime execution exists.
 - When should shared-memory tiling be introduced without obscuring correctness boundaries?
+- How should parallel reduction ordering and accumulation dtype be represented in numerical policy before optimized reductions are enabled?
