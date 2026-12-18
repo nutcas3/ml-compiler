@@ -120,6 +120,32 @@ fn multiword_optimization_flags_are_config_diagnostics() {
 }
 
 #[test]
+fn precision_flags_cannot_be_smuggled_through_optimization_level() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [4]);
+    let y = x.relu();
+    graph.output("y", &y);
+
+    let compilation = compile_graph(&graph);
+    for flag in [
+        "--use_fast_math",
+        "-use_fast_math",
+        "--fmad=false",
+        "-lineinfo",
+    ] {
+        let config = CudaConfig::new().with_optimization_level(flag);
+        let error = generate_cuda(&compilation, &config).unwrap_err();
+        assert!(
+            error
+                .diagnostics()
+                .iter()
+                .any(|diagnostic| diagnostic.code == "invalid_cuda_config"),
+            "expected {flag} to be rejected"
+        );
+    }
+}
+
+#[test]
 fn manifest_is_deterministic() {
     let graph = Graph::new();
     let x = graph.input::<f32, _>("x", [4]);

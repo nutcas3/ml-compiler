@@ -11,13 +11,10 @@ pub(super) fn validate_config(config: &CudaConfig, diagnostics: &mut Vec<Diagnos
             None,
         ));
     }
-    if config.optimization_level().trim().is_empty()
-        || config.optimization_level().chars().any(char::is_whitespace)
-        || !config.optimization_level().starts_with('-')
-    {
+    if !matches!(config.optimization_level(), "-O0" | "-O1" | "-O2" | "-O3") {
         diagnostics.push(Diagnostic::error(
             "invalid_cuda_config",
-            "CUDA optimization level must be one non-empty compiler flag such as -O3",
+            "CUDA optimization level must be exactly one of -O0, -O1, -O2, or -O3 so numerically significant flags cannot be hidden in the optimization setting",
             None,
         ));
     }
