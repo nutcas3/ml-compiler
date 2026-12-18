@@ -2,176 +2,190 @@
 
 The frontend is a Rust-native embedded DSL for constructing machine-learning computation graphs. It is intentionally small: its job is to construct high-level tensor IR with types, shapes, provenance, and user directives. It is not intended to clone PyTorch or JAX.
 
-This document defines the intended design. The initial builder API, typed tensor handles, validation, provenance, and user directives are implemented; broader operations and external-kernel metadata remain design work.
+The initial builder API, typed tensor handles, static and symbolic shapes, validation, provenance, CPU-interpretable operations, and user directives are implemented. Operator overloading, richer symbolic shape algebra, external-kernel metadata, dynamic control flow, and broader operator coverage remain design work.
 
 ## Design Goals
 
 1. Rust code should feel natural to compiler users.
-2. Invalid graphs should be rejected as early as possible.
+2. Invalid graphs should be rejected deterministically before compilation or interpretation.
 3. Dtype mismatches should be compile-time errors where practical.
 4. Shape errors should produce compiler diagnostics with useful provenance.
 5. User optimization directives should be first-class metadata.
 6. The DSL should remain simple enough to test without Python, PyTorch, or GPU dependencies.
 
-## Primary API Style
+## Implemented API Style
 
-The preferred style is a **builder-method API with limited operator overloading**.
+The canonical API is a **builder-method API**. Operator overloading is not currently implemented; it may be added later only for operations whose semantics are obvious, such as elementwise addition, subtraction, multiplication, and negation.
 
-Builder methods are primary because they are explicit, easy to document, and can carry optional parameters. Operator overloading may be added only for operations whose behavior is obvious, such as addition, subtraction, multiplication, and negation.
-
-Illustrative example:
+Representative implemented example:
 
 ```rust
-let mut graph = Graph::new();
+use ml_compiler::Graph;
 
-let batch = graph.dim("batch");
-let hidden = graph.dim("hidden");
+let graph = Graph::new();
+let batch = Graph::dim("batch");
+let hidden = Graph::dim("hidden");
 
-let x = graph.input::<f32>("x", [batch, hidden]);
-let w = graph.input::<f32>("w", [hidden, hidden]);
+let x = graph.input::<f32, _>("x", [batch, hidden]);
+let w = graph.input::<f32, _>("w", [hidden, hidden]);
 
-let y = x
-    .matmul(w)
-    .relu()
-    .fuse_group("mlp_epilogue")
-    .output("y");
+let y = x.matmul(&w).relu().fuse_group("mlp_epilogue");
+graph.output("y", &y);
 ```
 
-This example is descriptive, not final implementation code.
+`Graph` uses interior mutability, so graph construction methods take `&self`. Cloning a `Graph` or `Tensor` handle does not deep-copy the underlying arena.
 
 ## Core User-Facing Concepts
 
 ### Graph Builder
 
-A graph builder owns or borrows the IR arena while a model is being constructed. It is responsible for:
+`Graph` owns the high-level IR arena while a model is being constructed. It is responsible for:
 
-- creating symbols for dynamic dimensions
 - declaring inputs and outputs
-- interning operation attributes
-- attaching provenance
+- assigning stable node IDs in insertion order
+- attaching source provenance
 - tracking user directives
-- validating operation construction
+- producing immutable node/output/directive snapshots for validation and compilation
 
-The frontend should avoid exposing raw node storage to normal users.
+Normal users do not mutate raw node storage.
+
+`Graph::dim` creates a named symbolic dimension. It is an associated function rather than a method because symbols are values independent of any one graph arena.
 
 ### Typed Tensor Handles
 
-Tensor handles are lightweight identifiers parameterized by dtype:
+Implemented tensor handles include:
 
 ```rust
 Tensor<f32>
-Tensor<f16>
 Tensor<i32>
+Tensor<bool>
 ```
 
-A tensor handle does not own data. It represents a node identity plus dtype information. Internally, the compiler still stores dtype dynamically in IR so that passes can operate uniformly.
+A tensor handle does not own data. It represents a node identity plus dtype information. Internally, the compiler still stores dtype dynamically in IR so passes can operate uniformly.
 
-This hybrid design gives users compile-time dtype checking while keeping the compiler's internal representation flexible.
+This hybrid design gives users compile-time dtype checking for operation methods while keeping the compiler's internal representation flexible. `f16`, `bf16`, and additional scalar types require explicit compiler support before they can implement the sealed dtype mapping.
 
 ### Dimensions and Shapes
 
-Dimensions can be:
+Implemented dimensions are:
 
 - static constants
 - named symbolic values
-- initially, a small set of affine expressions over symbols
-
-Examples:
-
-```rust
-let batch = graph.dim("batch");
-let hidden = graph.dim("hidden");
-let sequence = graph.dim("sequence");
-```
-
-The first implementation may restrict shapes to static dimensions plus named symbolic dimensions. Arithmetic dimension expressions can be deferred until needed.
-
-Shapes should be rank-explicit arrays or vectors. Rank-polymorphic programming is not an initial goal.
-
-## Operation Construction
-
-Each operation method should perform construction-time validation where possible:
-
-- elementwise operations require broadcast-compatible shapes
-- matmul requires rank-compatible operands and matching contraction dimensions
-- reductions require valid reduction axes
-- reshape requires compatible element counts when statically known
-- transpose/permutation requires unique axes covering the rank
-
-Validation failures should not panic in normal use. They should be accumulated or returned as structured diagnostics.
-
-## Explicit User Directives
-
-Directives are attached to tensor handles or operation groups. They lower into structured IR metadata.
-
-Candidate API forms:
-
-```rust
-let z = x.matmul(w).tile([64, 64, 32]);
-let epilogue = z.relu().fuse_group("mlp_epilogue");
-let independent = norm.no_fuse();
-```
-
-Candidate directives:
-
-| Directive | Meaning |
-| --- | --- |
-| `fuse_group(name)` | operations in this group should be considered or required to fuse, depending on mode |
-| `no_fuse()` | operation boundary must not be fused across |
-| `tile(...)` | request or require tile sizes for supported loop dimensions |
-| `parallelize(...)` | constrain parallel loop mapping |
-| `memory_space(...)` | constrain tensor or temporary placement |
-| `layout(...)` | constrain physical tensor layout |
-| `vector_width(...)` | constrain vector width |
-| `deterministic()` | forbid nondeterministic scheduling or numerically unstable rewrites |
-
-### Directive Modes
-
-Directives need a consistent strength model:
-
-- **Hint:** compiler may ignore it, but must report that it did so.
-- **Constraint:** compiler must obey it or fail compilation.
-- **Forbidden:** compiler must not perform the transformation.
-
-The initial design should prefer constraints for user-authored performance decisions. Hints can be added later, but a system dominated by hints risks recreating the unpredictability this compiler is intended to avoid.
-
-## Error and Diagnostic Model
-
-Frontend diagnostics should include:
-
-- operation kind
-- offending tensor names or node identities
-- expected and actual dtype/shape information
-- source provenance where available
-- conflicting directives when relevant
-
-Example diagnostic shape:
-
-```text
-error: matmul contraction dimension mismatch
-  left operand:  x, shape [batch, hidden]
-  right operand: w, shape [hidden2, hidden]
-  expected left dim 1 == right dim 0
-```
-
-Rust source provenance can be captured using `#[track_caller]` in the eventual implementation. The architecture does not require exact editor integration, but diagnostics should be useful enough to locate the originating DSL expression.
-
-## Graph Boundary
-
-A graph is not complete until outputs are declared. Explicit outputs make codegen and artifact generation deterministic.
 
 Example:
 
 ```rust
-let loss = prediction.subtract(target).square().mean_all();
-graph.output("loss", loss);
+let batch = Graph::dim("batch");
+let hidden = Graph::dim("hidden");
+let x = graph.input::<f32, _>("x", [batch, hidden]);
 ```
 
-Multiple outputs should be supported, but the initial backend may require that all outputs share a compatible kernel-partitioning strategy.
+Arithmetic dimension expressions are not implemented. They can be added later if reshape, slicing, or dynamic-shape verification requires them.
+
+Shape arguments use the `IntoShape` conversion trait and support common owned or borrowed array/slice forms. Rank-polymorphic programming is not an initial goal.
+
+## Operation Construction and Validation
+
+Operation methods construct IR nodes and infer best-effort output types. They do not reject every invalid relationship immediately because some relationships depend on graph-wide validation and symbolic dimensions. Instead, `Graph::validate`, `compile`, and interpretation validate the complete graph deterministically before use.
+
+Validation covers:
+
+- elementwise broadcast compatibility
+- dtype compatibility
+- matmul rank and contraction dimensions
+- reduction axis validity and dtype restrictions
+- reshape element-count compatibility when statically known
+- transpose permutation validity
+- broadcast target compatibility
+- output references and duplicate output names
+- malformed or contradictory user directives during compilation
+
+Validation failures are structured diagnostics, not ordinary control-flow panics. Cross-graph tensor operation misuse remains a programmer error and panics with `#[track_caller]` provenance support.
+
+## Implemented Operations
+
+The implemented frontend includes:
+
+- inputs and outputs
+- elementwise add, subtract, multiply, and divide
+- `f32` unary negate, exp, log, sqrt, tanh, sigmoid, and ReLU
+- rank-2 `f32` matmul
+- sum and mean reductions over explicit axes, plus mean over all axes
+- broadcast-to
+- reshape
+- transpose/permutation
+- casts among `f32`, `i32`, and `bool`
+
+Operation coverage remains intentionally narrower than the long-term IR design.
+
+## Explicit User Directives
+
+Implemented directive methods are chainable and return a handle to the same IR node:
+
+```rust
+use ml_compiler::MemorySpace;
+
+let z = x.matmul(&w).tile(&[16, 16]);
+let epilogue = z.relu().fuse_group("mlp_epilogue");
+let independent = normalized.no_fuse();
+let temporary = epilogue.memory_space(MemorySpace::Register);
+```
+
+Implemented directives:
+
+| Directive | Meaning |
+| --- | --- |
+| `fuse_group(name)` | require compatible operations in the group to fuse or produce a diagnostic |
+| `no_fuse()` | forbid fusion across the operation boundary |
+| `tile(sizes)` | require exact tile sizes for the scheduled output dimensions |
+| `memory_space(space)` | require a specific memory placement |
+| `deterministic()` | record a deterministic treatment requirement for the operation |
+
+Future directive candidates include `parallelize`, `layout`, and `vector_width`. They are not implemented and must not be silently ignored if added to user-facing APIs later.
+
+### Directive Strength Model
+
+Implemented user directives are constraints, not profitability hints:
+
+- legal constraints are obeyed and recorded
+- illegal or contradictory constraints produce diagnostics
+- directives attached to input nodes are rejected because inputs do not own computation schedules
+- numerically or semantically impossible requests are rejected rather than reinterpreted
+
+A separate hint strength may be added later, but a system dominated by ignorable hints would recreate the unpredictability this compiler is intended to avoid.
+
+## Error and Diagnostic Model
+
+Frontend diagnostics include:
+
+- stable machine-readable diagnostic codes
+- operation-specific messages
+- optional node identities
+- deterministic ordering
+- source provenance captured through `#[track_caller]` where applicable
+
+Example conceptual diagnostic:
+
+```text
+error invalid_matmul_shape at %3: matmul contraction dimensions differ
+```
+
+Exact formatting can evolve, but codes and structured data are the stable machine-readable interface.
+
+## Graph Boundary
+
+A graph is not complete for compilation until outputs are declared. Explicit outputs make codegen and artifact generation deterministic.
+
+```rust
+let loss = prediction.subtract(&target).mean_all();
+graph.output("loss", &loss);
+```
+
+Multiple outputs are supported in registration order. If an intermediate value is both a graph output and a producer inside a potential fusion chain, the compiler materializes that value at the fusion boundary rather than hiding it inside a fused kernel.
 
 ## Control Flow
 
-Dynamic control flow is out of scope for the first implementation. In particular, the initial DSL does not support:
+Dynamic control flow is out of scope. In particular, the DSL does not support:
 
 - data-dependent `if`
 - data-dependent loops
@@ -182,7 +196,7 @@ Static metaprogramming is already available because the DSL is embedded in Rust.
 
 ## Custom Operations and External Kernels
 
-Custom operations are a major architectural concern because opaque calls can block fusion and optimization. The DSL should eventually support external kernels with explicit semantic metadata:
+Custom operations are not currently implemented. They remain a major architectural concern because opaque calls can block fusion and optimization. A future external-operation mechanism must include explicit semantic metadata:
 
 - input/output arity
 - dtype and shape relationships
@@ -191,7 +205,7 @@ Custom operations are a major architectural concern because opaque calls can blo
 - whether it is safe to reorder, fuse, or duplicate
 - numerical equivalence contract
 
-Until this metadata system exists, external operations should be treated as hard optimization boundaries.
+Until this metadata system exists, external operations must be treated as hard optimization boundaries.
 
 ## API Style Tradeoffs
 
@@ -208,6 +222,8 @@ Disadvantages:
 
 - more verbose than mathematical notation
 
+Decision: builder methods are the canonical implemented API.
+
 ### Operator Overloading
 
 Advantages:
@@ -219,9 +235,9 @@ Disadvantages:
 
 - can hide broadcasting or type promotion semantics
 - difficult to attach operation-specific options
-- risk of surprising behavior for matrix multiplication versus elementwise multiplication
+- risk of confusing matrix multiplication with elementwise multiplication
 
-Decision: use builder methods as the canonical API. Add operator overloads only for elementwise arithmetic after semantics are stable.
+Decision: operator overloads may be added only after elementwise semantics are stable.
 
 ### Macros
 
@@ -240,7 +256,7 @@ Decision: no macro frontend in the initial implementation.
 
 ## Type Promotion
 
-Implicit type promotion is out of scope initially. Mixed-dtype arithmetic should require explicit casts.
+Implicit type promotion is out of scope. Mixed-dtype arithmetic requires explicit casts.
 
 Rationale:
 
@@ -252,7 +268,7 @@ A later version may define controlled promotion rules, but they must be determin
 
 ## Frontend Acceptance Criteria
 
-When implemented, the frontend milestone is complete when:
+Initial implementation status:
 
 1. A small MLP-like graph can be constructed using the Rust DSL.
 2. Inputs and outputs have explicit names, dtypes, and shapes.
@@ -262,9 +278,11 @@ When implemented, the frontend milestone is complete when:
 6. Source provenance is captured for user-facing diagnostics.
 7. The frontend lowers directly into high-level tensor IR without CUDA-specific details.
 
+These criteria are satisfied for the implemented subset. Broader dtype coverage, external operations, affine symbolic dimensions, operator overloading, and dynamic control flow are extensions rather than missing pieces of the initial milestone.
+
 ## Open Questions
 
-- Should shapes be type-level Rust values for stronger compile-time checking, or runtime values for ergonomics? Initial recommendation: runtime shapes with compile-time dtype tracking.
-- Should directives apply to individual operations only, or also to subgraphs? Initial recommendation: operations plus named groups.
-- Should output ordering be explicit or infer from insertion order? Initial recommendation: explicit ordered output registration.
-- Should symbolic dimension constraints such as `batch > 0` or `hidden % 32 == 0` be representable? Initial recommendation: yes, but after basic symbolic dimensions work.
+- Should shapes become type-level Rust values for stronger compile-time checking, or remain runtime values for ergonomics? Current decision: runtime shapes with compile-time dtype tracking.
+- Should future directives apply to individual operations only, or also to subgraphs? Current direction: operations plus named groups.
+- Should symbolic dimension constraints such as `batch > 0` or `hidden % 32 == 0` be representable? Initial recommendation: yes, but only after basic symbolic dimensions are connected to backend specialization or runtime shape checking.
+- Should implicit output ordering ever be inferred? Current decision: no; output registration is explicit and ordered.
