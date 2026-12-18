@@ -213,3 +213,29 @@ fn canonicalization_does_not_reuse_removed_node_ids() {
             .any(|decision| decision.nodes() == [y.id()])
     );
 }
+
+#[test]
+fn dead_code_elimination_preserves_declared_input_interface() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [2]);
+    let unused = graph.input::<f32, _>("unused", [3]);
+    let dead = unused.relu();
+    let y = x.exp();
+    graph.output("y", &y);
+
+    let compilation = compile_graph(&graph);
+    assert!(
+        compilation
+            .ir()
+            .nodes()
+            .iter()
+            .any(|node| node.id == unused.id())
+    );
+    assert!(
+        !compilation
+            .ir()
+            .nodes()
+            .iter()
+            .any(|node| node.id == dead.id())
+    );
+}
