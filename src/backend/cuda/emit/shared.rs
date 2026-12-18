@@ -117,7 +117,7 @@ pub(super) fn transpose_index_expr(input_shape: &[usize], permutation: &[usize])
 pub(super) fn emit_flat_thread_prologue(source: &mut String, output_shape: &[usize]) {
     let total = output_shape.iter().product::<usize>();
     source.push_str(
-        "    const size_t mlc_linear = blockIdx.x * blockDim.x + threadIdx.x;
+        "    const size_t mlc_linear = static_cast<size_t>(blockIdx.x) * static_cast<size_t>(blockDim.x) + static_cast<size_t>(threadIdx.x);
 ",
     );
     let _ = writeln!(source, "    if (mlc_linear < {total}) {{");

@@ -126,11 +126,11 @@ fn emit_matmul_prologue(
     let _ = writeln!(source, "    constexpr size_t mlc_inner = {inner};");
     let _ = writeln!(
         source,
-        "    const size_t mlc_row = blockIdx.y * {tile_rows} + threadIdx.y;"
+        "    const size_t mlc_row = static_cast<size_t>(blockIdx.y) * {tile_rows} + static_cast<size_t>(threadIdx.y);"
     );
     let _ = writeln!(
         source,
-        "    const size_t mlc_column = blockIdx.x * {tile_columns} + threadIdx.x;"
+        "    const size_t mlc_column = static_cast<size_t>(blockIdx.x) * {tile_columns} + static_cast<size_t>(threadIdx.x);"
     );
     source.push_str(
         "    if (mlc_row < mlc_rows && mlc_column < mlc_columns) {

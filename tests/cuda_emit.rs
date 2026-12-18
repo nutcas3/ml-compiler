@@ -52,7 +52,7 @@ __device__ __forceinline__ float mlc_relu_f32(float value) {
 // schedule: region:0
 // nodes: 1,2
 extern "C" __global__ void mlc_kernel_0(float* __restrict__ mlc_tensor_2, const float* __restrict__ mlc_tensor_0) {
-    const size_t mlc_linear = blockIdx.x * blockDim.x + threadIdx.x;
+    const size_t mlc_linear = static_cast<size_t>(blockIdx.x) * static_cast<size_t>(blockDim.x) + static_cast<size_t>(threadIdx.x);
     if (mlc_linear < 4) {
         size_t mlc_remainder = mlc_linear;
         const size_t mlc_coord_0 = mlc_remainder / 1;
@@ -65,6 +65,19 @@ extern "C" __global__ void mlc_kernel_0(float* __restrict__ mlc_tensor_2, const 
 
 "#;
     assert_eq!(source, expected);
+}
+
+#[test]
+fn flat_thread_ids_are_widened_before_grid_multiplication() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [4]);
+    let y = x.relu();
+    graph.output("y", &y);
+
+    let source = cuda_source(&graph);
+    assert!(source.contains(
+        "const size_t mlc_linear = static_cast<size_t>(blockIdx.x) * static_cast<size_t>(blockDim.x) + static_cast<size_t>(threadIdx.x);"
+    ));
 }
 
 #[test]
@@ -120,8 +133,12 @@ fn matmul_source_uses_output_tiles_boundary_guards_and_ordered_accumulation() {
     let source = cuda_source(&graph);
     assert!(source.contains("// kind: matmul"));
     assert!(source.contains("constexpr size_t mlc_inner = 3;"));
-    assert!(source.contains("blockIdx.y * 2 + threadIdx.y"));
-    assert!(source.contains("blockIdx.x * 4 + threadIdx.x"));
+    assert!(
+        source.contains("static_cast<size_t>(blockIdx.y) * 2 + static_cast<size_t>(threadIdx.y)")
+    );
+    assert!(
+        source.contains("static_cast<size_t>(blockIdx.x) * 4 + static_cast<size_t>(threadIdx.x)")
+    );
     assert!(source.contains("if (mlc_row < mlc_rows && mlc_column < mlc_columns)"));
     assert!(source.contains("mlc_acc = __fadd_rn(mlc_acc, __fmul_rn("));
 }
