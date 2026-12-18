@@ -89,11 +89,18 @@ fn incompatible_broadcast_reports_diagnostic() {
     graph.output("z", &z);
 
     let diagnostics = graph.validate().unwrap_err();
+    let diagnostic = diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic.code == "broadcast_incompatible")
+        .unwrap_or_else(|| panic!("expected broadcast diagnostic, got {diagnostics:?}"));
+    assert!(diagnostic.provenance.is_some());
     assert!(
-        diagnostics
-            .iter()
-            .any(|diagnostic| diagnostic.code == "broadcast_incompatible"),
-        "expected broadcast diagnostic, got {diagnostics:?}"
+        diagnostic
+            .provenance
+            .as_ref()
+            .unwrap()
+            .file
+            .ends_with("tests/basic.rs")
     );
 }
 
