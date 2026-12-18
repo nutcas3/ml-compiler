@@ -36,6 +36,18 @@ pub(super) fn emit_reduce_body(
     })?;
 
     let dtype = output_node.ty.dtype;
+    if !matches!(
+        (dtype, *op),
+        (DType::F32, _) | (DType::I32, ReduceOp::Max | ReduceOp::Min)
+    ) {
+        return Err(vec![Diagnostic::error(
+            "unsupported_cuda_lowering",
+            format!(
+                "reduction {op} over dtype {dtype} does not have a correctness-preserving CUDA lowering"
+            ),
+            Some(kernel.output()),
+        )]);
+    }
     let identity = reduction_identity(dtype, *op);
     let _ = writeln!(source, "        {} mlc_acc = {identity};", ctype(dtype));
 
@@ -97,7 +109,6 @@ fn emit_reduction_loops(
             (DType::F32, ReduceOp::Sum | ReduceOp::Mean) => {
                 format!("mlc_acc = __fadd_rn(mlc_acc, {value});")
             }
-            (DType::I32, ReduceOp::Sum | ReduceOp::Mean) => format!("mlc_acc += {value};"),
             (DType::F32, ReduceOp::Max) => format!("mlc_acc = fmaxf(mlc_acc, {value});"),
             (DType::F32, ReduceOp::Min) => format!("mlc_acc = fminf(mlc_acc, {value});"),
             (DType::I32, ReduceOp::Max) => {
@@ -106,7 +117,9 @@ fn emit_reduction_loops(
             (DType::I32, ReduceOp::Min) => {
                 format!("mlc_acc = mlc_acc < {value} ? mlc_acc : {value};")
             }
-            _ => "/* unsupported reduction update */".to_string(),
+            (DType::I32, ReduceOp::Sum | ReduceOp::Mean) | (DType::Bool, _) => {
+                unreachable!("unsupported reduction combinations are rejected before emission")
+            }
         };
         let _ = writeln!(source, "{padding}{update}");
         return;
@@ -165,6 +178,8 @@ fn reduction_identity(dtype: DType, op: ReduceOp) -> &'static str {
         (DType::F32, ReduceOp::Min) => "INFINITY",
         (DType::I32, ReduceOp::Max) => "INT_MIN",
         (DType::I32, ReduceOp::Min) => "INT_MAX",
-        _ => "0",
+        (DType::I32, ReduceOp::Sum | ReduceOp::Mean) | (DType::Bool, _) => {
+            unreachable!("unsupported reduction combinations are rejected before emission")
+        }
     }
 }
