@@ -20,14 +20,14 @@ Floating-point optimization is not automatically correct merely because it is co
 
 The CPU reference interpreter is the initial semantic source of truth for high-level tensor IR.
 
-It should:
+The implemented interpreter:
 
-- execute high-level IR directly
-- use deterministic iteration order
-- make accumulation order explicit
-- expose accumulation dtype controls
-- support test input generation
-- produce outputs suitable for comparison with backend results
+- executes high-level IR directly
+- uses deterministic iteration order
+- uses fixed sequential accumulation order
+- produces outputs suitable for comparison with future backend results
+
+Configurable accumulation dtypes, independent test-input generation utilities, and alternative reference implementations remain future work.
 
 The interpreter does not need to be fast. It needs to be simple, inspectable, and trustworthy.
 
@@ -45,13 +45,15 @@ The following are forbidden unless explicitly enabled:
 - replacing exact operations with approximations
 - implicit contraction that changes rounding semantics when preventable
 
-The compiler should not pretend that all floating-point behavior is bitwise stable across every backend. Instead, it should make numerical expectations explicit.
+The compiler should not pretend that all floating-point behavior is bitwise stable across every backend. Instead, it should make numerical expectations explicit. In the CUDA backend, fast math is off by default and can only be enabled through the explicit `fast_math` compiler configuration; optimization levels are constrained so precision-changing flags cannot be smuggled through generic compiler arguments.
 
 ## Transformation Classes
 
 ### Bit-Preserving Transformations
 
-These transformations are expected to produce identical results for all inputs.
+These transformation classes are design vocabulary rather than a fully implemented typed numerical-policy API. The current compiler uses them to constrain implementation choices and tests.
+
+Bit-preserving transformations are expected to produce identical results for all inputs.
 
 Examples may include:
 
@@ -247,17 +249,19 @@ This structure allows meaningful development on macOS or non-CUDA machines.
 
 ## Verification Acceptance Criteria
 
-When implemented, the verification milestone is complete when:
+Initial implementation status:
 
-1. High-level IR has a CPU reference interpreter.
-2. Numerical behavior classes are explicitly defined.
-3. Precision-changing transformations require opt-in.
-4. Differential tests can compare optimized and unoptimized results.
-5. Edge-case inputs are included in correctness tests.
-6. CUDA execution tests are optional and hardware-gated.
-7. User directives are tested as correctness constraints.
-8. Compilation artifacts record numerical policy and target configuration.
+1. High-level IR has a deterministic CPU reference interpreter.
+2. Numerical transformation classes are documented as design constraints.
+3. CUDA fast-math compilation requires explicit opt-in and is recorded in artifacts.
+4. Optimization levels are constrained so precision-changing flags cannot be smuggled through generic compiler arguments.
+5. Deterministic CUDA source snapshot tests do not require GPU hardware.
+6. Optional external compilation tests are gated on configurable compiler tooling.
+7. User fusion, tiling, memory-placement, and arithmetic directives are tested as correctness constraints.
+8. CUDA compilation manifests record target architecture and compilation flags.
 9. Formal-methods work is scoped as an extension rather than a blocking dependency.
+
+Not yet complete against the broader design: GPU execution comparisons, differential CPU/GPU testing, exhaustive edge-case input domains, tolerance-configuration APIs, property-based valid graph generation, metamorphic scheduling tests, serialization round trips, SMT-style index validation, formal proof artifacts, and controlled benchmark verification.
 
 ## Open Questions
 
