@@ -9,14 +9,21 @@ pub struct CudaArtifact {
     module: CudaModule,
     source: String,
     manifest: String,
+    config: CudaConfig,
 }
 
 impl CudaArtifact {
-    pub(crate) fn new(module: CudaModule, source: String, manifest: String) -> Self {
+    pub(crate) fn new(
+        module: CudaModule,
+        source: String,
+        manifest: String,
+        config: CudaConfig,
+    ) -> Self {
         Self {
             module,
             source,
             manifest,
+            config,
         }
     }
 
@@ -37,6 +44,12 @@ impl CudaArtifact {
     pub fn manifest(&self) -> &str {
         &self.manifest
     }
+
+    /// Returns the exact CUDA generation configuration used for this artifact.
+    #[must_use]
+    pub fn config(&self) -> &CudaConfig {
+        &self.config
+    }
 }
 
 /// Lowers compiled IR and emits deterministic CUDA C++ source.
@@ -55,5 +68,5 @@ pub fn generate_cuda(
     let module = lower_cuda(compilation, config)?;
     let source = emit_cuda(compilation.ir(), &module, config)?;
     let manifest = emit_manifest(&module, config);
-    Ok(CudaArtifact::new(module, source, manifest))
+    Ok(CudaArtifact::new(module, source, manifest, config.clone()))
 }

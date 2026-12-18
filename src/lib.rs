@@ -43,8 +43,8 @@ mod ir;
 mod passes;
 
 pub use backend::cuda::{
-    CudaArtifact, CudaConfig, CudaError, CudaKernel, CudaKernelKind, CudaModule, generate_cuda,
-    lower_cuda,
+    CudaArtifact, CudaConfig, CudaError, CudaKernel, CudaKernelKind, CudaModule, NvccCompilation,
+    NvccOptions, NvccOutputKind, compile_cuda_with_nvcc, generate_cuda, lower_cuda,
 };
 pub use compiler::{Compilation, CompileConfig, CompileError, compile};
 pub use dsl::{DtypeOf, Graph, Tensor};
