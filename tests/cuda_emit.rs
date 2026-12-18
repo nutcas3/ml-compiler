@@ -204,6 +204,21 @@ fn kernels_are_emitted_in_topological_dependency_order() {
 }
 
 #[test]
+fn intermediate_graph_outputs_are_materialized_by_separate_kernels() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [4]);
+    let a = x.relu();
+    let b = a.exp();
+    graph.output("a", &a);
+    graph.output("b", &b);
+
+    let source = cuda_source(&graph);
+    assert_eq!(source.matches("extern \"C\" __global__").count(), 2);
+    assert!(source.contains("mlc_tensor_1[mlc_linear] = mlc_value_1;"));
+    assert!(source.contains("mlc_tensor_2[mlc_linear] = mlc_value_2;"));
+}
+
+#[test]
 fn integer_arithmetic_is_rejected_instead_of_miscompiled() {
     let graph = Graph::new();
     let x = graph.input::<i32, _>("x", [4]);

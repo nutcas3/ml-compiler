@@ -447,6 +447,12 @@ fn matmul_epilogue_edge_rejection(
             "an operation carries a no_fuse constraint",
         ));
     }
+    if is_graph_output(ir, producer) {
+        return Some((
+            DecisionOutcome::RejectedIllegal,
+            "producer is a graph output and must remain materialized",
+        ));
+    }
     if consumer_node.ty.shape != root_shape {
         return Some((
             DecisionOutcome::RejectedIllegal,
@@ -513,6 +519,12 @@ fn fusion_edge_rejection(
             "an operation carries a no_fuse constraint",
         ));
     }
+    if is_graph_output(ir, producer) {
+        return Some((
+            DecisionOutcome::RejectedIllegal,
+            "producer is a graph output and must remain materialized",
+        ));
+    }
     if producer_node.ty.shape != consumer_node.ty.shape {
         return Some((
             DecisionOutcome::RejectedIllegal,
@@ -557,6 +569,10 @@ fn node_at(ir: &CompilerIr, id: NodeId) -> &Node {
 
 fn is_elementwise(node: &Node) -> bool {
     matches!(node.op, Op::Unary { .. } | Op::Binary { .. })
+}
+
+fn is_graph_output(ir: &CompilerIr, node: NodeId) -> bool {
+    ir.outputs.iter().any(|(_, output)| *output == node)
 }
 
 fn has_no_fuse(ir: &CompilerIr, node: NodeId) -> bool {

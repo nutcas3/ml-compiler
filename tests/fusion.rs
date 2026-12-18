@@ -112,6 +112,42 @@ fn required_fusion_group_can_cover_a_matmul_epilogue_chain() {
 }
 
 #[test]
+fn graph_outputs_are_not_hidden_inside_fusion_regions() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [4]);
+    let a = x.relu();
+    let b = a.exp();
+    graph.output("a", &a);
+    graph.output("b", &b);
+
+    let compilation = compile_graph(&graph);
+    assert!(compilation.ir().fusion_regions().is_empty());
+    let report = compilation
+        .reports()
+        .iter()
+        .find(|report| report.contract().name == "fusion-analysis")
+        .unwrap();
+    assert!(report.decisions().iter().any(|decision| {
+        decision.outcome() == DecisionOutcome::RejectedIllegal
+            && decision.nodes() == [a.id(), b.id()]
+    }));
+}
+
+#[test]
+fn matmul_graph_outputs_are_not_hidden_inside_epilogue_regions() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [2, 2]);
+    let w = graph.input::<f32, _>("w", [2, 2]);
+    let z = x.matmul(&w);
+    let y = z.relu();
+    graph.output("z", &z);
+    graph.output("y", &y);
+
+    let compilation = compile_graph(&graph);
+    assert!(compilation.ir().fusion_regions().is_empty());
+}
+
+#[test]
 fn no_fuse_blocks_automatic_fusion_and_is_reported() {
     let graph = Graph::new();
     let x = graph.input::<f32, _>("x", [4]);
