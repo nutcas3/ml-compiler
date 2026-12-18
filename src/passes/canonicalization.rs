@@ -36,6 +36,14 @@ impl Pass for Canonicalization {
             }
         });
 
+        for node in result.directive_preserved_nodes {
+            report.push_decision(TransformationDecision::new(
+                DecisionOutcome::RejectedUserForbidden,
+                format!("node:{node}"),
+                "preserved a removable no-op layout operation because it carries user directives",
+                vec![node],
+            ));
+        }
         for node in result.removed_nodes {
             report.push_decision(TransformationDecision::new(
                 DecisionOutcome::AppliedCanonicalization,

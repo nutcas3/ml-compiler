@@ -89,6 +89,46 @@ fn user_directives_preserve_noop_operations() {
             .iter()
             .any(|node| matches!(node.op, Op::Reshape { .. }))
     );
+    assert!(
+        compilation
+            .reports()
+            .iter()
+            .find(|report| report.contract().name == "canonicalization")
+            .unwrap()
+            .decisions()
+            .iter()
+            .any(|decision| decision.outcome() == DecisionOutcome::RejectedUserForbidden)
+    );
+}
+
+#[test]
+fn user_directives_report_preserved_redundant_casts() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [2]);
+    let y = x.cast::<f32>().deterministic();
+    graph.output("y", &y);
+
+    let compilation = compile_graph(&graph);
+    assert!(
+        compilation
+            .ir()
+            .nodes()
+            .iter()
+            .any(|node| node.id == y.id())
+    );
+    assert!(
+        compilation
+            .reports()
+            .iter()
+            .find(|report| report.contract().name == "algebraic-simplification")
+            .unwrap()
+            .decisions()
+            .iter()
+            .any(|decision| {
+                decision.outcome() == DecisionOutcome::RejectedUserForbidden
+                    && decision.nodes() == [y.id()]
+            })
+    );
 }
 
 #[test]

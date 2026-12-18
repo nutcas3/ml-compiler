@@ -33,6 +33,14 @@ impl Pass for AlgebraicSimplification {
             _ => None,
         });
 
+        for node in result.directive_preserved_nodes {
+            report.push_decision(TransformationDecision::new(
+                DecisionOutcome::RejectedUserForbidden,
+                format!("node:{node}"),
+                "preserved a redundant cast because it carries user directives",
+                vec![node],
+            ));
+        }
         for node in result.removed_nodes {
             report.push_decision(TransformationDecision::new(
                 DecisionOutcome::AppliedCanonicalization,
