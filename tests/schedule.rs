@@ -150,3 +150,27 @@ fn unfused_matmul_gets_conservative_node_schedule() {
     assert_eq!(schedule.parallel_axes(), &[] as &[usize]);
     assert_eq!(schedule.memory_placements()[&y.id()], MemorySpace::Global);
 }
+
+#[test]
+fn schedules_are_in_topological_kernel_launch_order() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [2, 2]);
+    let w = graph.input::<f32, _>("w", [2, 2]);
+    let z = x.matmul(&w);
+    let a = z.relu();
+    let b = a.exp();
+    graph.output("y", &b);
+
+    let compilation = compile_graph(&graph);
+    assert_eq!(compilation.ir().schedules().len(), 2);
+    assert!(matches!(
+        compilation.ir().schedules()[0].target(),
+        ScheduleTarget::Node(_)
+    ));
+    assert!(matches!(
+        compilation.ir().schedules()[1].target(),
+        ScheduleTarget::Region(_)
+    ));
+    assert_eq!(compilation.ir().schedules()[0].nodes(), &[z.id()]);
+    assert_eq!(compilation.ir().schedules()[1].nodes(), &[a.id(), b.id()]);
+}

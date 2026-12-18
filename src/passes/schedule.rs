@@ -41,36 +41,48 @@ impl Pass for ScheduleAnalysis {
         let mut diagnostics = Vec::new();
         let mut schedules = Vec::new();
         let mut scheduled_nodes = BTreeSet::new();
+        let mut emitted_regions = BTreeSet::new();
+        let region_by_node = ir
+            .fusion_regions()
+            .iter()
+            .flat_map(|region| {
+                region
+                    .nodes()
+                    .iter()
+                    .map(move |node| (*node, region.clone()))
+            })
+            .collect::<BTreeMap<_, _>>();
 
-        for region in ir.fusion_regions().to_vec() {
-            for node in region.nodes() {
+        for node in ir.nodes.clone() {
+            if matches!(node.op, Op::Input { .. }) {
+                continue;
+            }
+
+            let (target, nodes, elementwise) = if let Some(region) = region_by_node.get(&node.id) {
+                if !emitted_regions.insert(region.id()) {
+                    continue;
+                }
+                (
+                    ScheduleTarget::Region(region.id()),
+                    region.nodes().to_vec(),
+                    true,
+                )
+            } else {
+                (
+                    ScheduleTarget::Node(node.id),
+                    vec![node.id],
+                    matches!(node.op, Op::Unary { .. } | Op::Binary { .. }),
+                )
+            };
+
+            for node in &nodes {
                 scheduled_nodes.insert(*node);
             }
             match build_schedule(
                 ir,
                 ScheduleId::new(schedules.len()),
-                ScheduleTarget::Region(region.id()),
-                region.nodes().to_vec(),
-                true,
-            ) {
-                Ok((schedule, user_controlled)) => {
-                    report_schedule(report, &schedule, user_controlled);
-                    schedules.push(schedule);
-                }
-                Err(mut errors) => diagnostics.append(&mut errors),
-            }
-        }
-
-        for node in &ir.nodes {
-            if matches!(node.op, Op::Input { .. }) || scheduled_nodes.contains(&node.id) {
-                continue;
-            }
-            let elementwise = matches!(node.op, Op::Unary { .. } | Op::Binary { .. });
-            match build_schedule(
-                ir,
-                ScheduleId::new(schedules.len()),
-                ScheduleTarget::Node(node.id),
-                vec![node.id],
+                target,
+                nodes,
                 elementwise,
             ) {
                 Ok((schedule, user_controlled)) => {
@@ -81,6 +93,13 @@ impl Pass for ScheduleAnalysis {
             }
         }
 
+        debug_assert_eq!(
+            scheduled_nodes.len(),
+            ir.nodes
+                .iter()
+                .filter(|node| !matches!(node.op, Op::Input { .. }))
+                .count()
+        );
         if diagnostics.is_empty() {
             ir.schedules = schedules;
             Ok(())
