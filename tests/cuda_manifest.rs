@@ -208,3 +208,16 @@ fn control_characters_in_architecture_are_config_diagnostics() {
             .any(|diagnostic| diagnostic.code == "invalid_cuda_config")
     );
 }
+
+#[test]
+fn interface_names_are_json_escaped() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("input\"\\\n", [4]);
+    let y = x.relu();
+    graph.output("output\"\\\t", &y);
+
+    let compilation = compile_graph(&graph);
+    let artifact = generate_cuda(&compilation, &CudaConfig::new()).unwrap();
+    assert!(artifact.manifest().contains(r#""name": "input\"\\\n""#));
+    assert!(artifact.manifest().contains(r#""name": "output\"\\\t""#));
+}
