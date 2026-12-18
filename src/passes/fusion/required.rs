@@ -21,21 +21,20 @@ pub(super) fn create_required_regions(
             continue;
         }
 
-        let sorted_nodes = nodes.iter().copied().collect::<Vec<_>>();
+        let sorted_nodes = arena_sorted_nodes(ir, &nodes);
         let analyzed = validate_group_operations(ir, &sorted_nodes).and_then(|epilogue_group| {
             expand_required_group(ir, consumers, &sorted_nodes, epilogue_group).and_then(
                 |region_nodes| {
-                    validate_required_chain(consumers, &region_nodes, assigned)?;
+                    validate_required_chain(ir, consumers, &region_nodes, assigned)?;
                     Ok((region_nodes, epilogue_group))
                 },
             )
         });
 
         let (ordered, epilogue_group) = match analyzed {
-            Ok((region_nodes, epilogue_group)) => (
-                region_nodes.iter().copied().collect::<Vec<_>>(),
-                epilogue_group,
-            ),
+            Ok((region_nodes, epilogue_group)) => {
+                (arena_sorted_nodes(ir, &region_nodes), epilogue_group)
+            }
             Err(reason) => {
                 diagnostics.push(Diagnostic::error(
                     "illegal_fusion_group",
@@ -134,11 +133,12 @@ pub(super) fn expand_required_group(
 }
 
 pub(super) fn validate_required_chain(
+    ir: &CompilerIr,
     consumers: &Consumers,
     region_nodes: &BTreeSet<NodeId>,
     assigned: &BTreeMap<NodeId, String>,
 ) -> Result<(), String> {
-    let ordered = region_nodes.iter().copied().collect::<Vec<_>>();
+    let ordered = arena_sorted_nodes(ir, region_nodes);
     if !is_contiguous_chain(consumers, &ordered) {
         return Err("fusion group members do not form one contiguous linear chain".to_string());
     }
@@ -150,6 +150,18 @@ pub(super) fn validate_required_chain(
         }
     }
     Ok(())
+}
+
+fn arena_sorted_nodes(ir: &CompilerIr, nodes: &BTreeSet<NodeId>) -> Vec<NodeId> {
+    let positions = ir
+        .nodes
+        .iter()
+        .enumerate()
+        .map(|(position, node)| (node.id, position))
+        .collect::<BTreeMap<_, _>>();
+    let mut ordered = nodes.iter().copied().collect::<Vec<_>>();
+    ordered.sort_by_key(|node| (positions.get(node).copied().unwrap_or(usize::MAX), *node));
+    ordered
 }
 
 pub(super) fn required_groups(ir: &CompilerIr) -> BTreeMap<String, BTreeSet<NodeId>> {

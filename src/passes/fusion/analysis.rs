@@ -73,3 +73,65 @@ impl Pass for FusionAnalysis {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ir::{DType, Directive, Node, Op, TensorType, UnaryOp};
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn required_regions_follow_ir_order_rather_than_node_id_order() {
+        let input = Node {
+            id: NodeId::new(0),
+            op: Op::Input {
+                name: "x".to_string(),
+            },
+            ty: TensorType {
+                dtype: DType::F32,
+                shape: vec![crate::ir::Dim::Const(2)],
+            },
+            provenance: None,
+        };
+        let first = Node {
+            id: NodeId::new(2),
+            op: Op::Unary {
+                op: UnaryOp::Relu,
+                input: input.id,
+            },
+            ty: input.ty.clone(),
+            provenance: None,
+        };
+        let second = Node {
+            id: NodeId::new(1),
+            op: Op::Unary {
+                op: UnaryOp::Exp,
+                input: first.id,
+            },
+            ty: input.ty.clone(),
+            provenance: None,
+        };
+        let directives = BTreeMap::from([
+            (first.id, vec![Directive::FuseGroup("epilogue".to_string())]),
+            (
+                second.id,
+                vec![Directive::FuseGroup("epilogue".to_string())],
+            ),
+        ]);
+        let mut ir = CompilerIr::new(
+            vec![input, first, second],
+            vec![("y".to_string(), NodeId::new(1))],
+            directives,
+        );
+        let pass = FusionAnalysis;
+        let mut report = PassReport::new(pass.contract(), ir.nodes().len());
+
+        pass.run(&mut ir, &mut report).unwrap();
+
+        assert_eq!(ir.fusion_regions().len(), 1);
+        assert_eq!(
+            ir.fusion_regions()[0].nodes(),
+            &[NodeId::new(2), NodeId::new(1)]
+        );
+    }
+}
