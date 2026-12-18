@@ -27,7 +27,7 @@ pub fn lower_cuda(compilation: &Compilation, config: &CudaConfig) -> Result<Cuda
     validate_config(config, &mut diagnostics);
     validate_static_ir(ir, &mut diagnostics);
     if !diagnostics.is_empty() {
-        return Err(CudaError::new(diagnostics));
+        return Err(CudaError::new(diagnostics).with_provenance(ir));
     }
 
     let mut kernels = Vec::new();
@@ -41,7 +41,7 @@ pub fn lower_cuda(compilation: &Compilation, config: &CudaConfig) -> Result<Cuda
     if diagnostics.is_empty() {
         Ok(CudaModule::new(kernels))
     } else {
-        Err(CudaError::new(diagnostics))
+        Err(CudaError::new(diagnostics).with_provenance(ir))
     }
 }
 

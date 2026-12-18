@@ -67,12 +67,12 @@ fn fused_checked_integer_arithmetic_is_not_miscompiled() {
 
     let compilation = compile_graph(&graph);
     let error = lower_cuda(&compilation, &CudaConfig::new()).unwrap_err();
-    assert!(
-        error
-            .diagnostics()
-            .iter()
-            .any(|diagnostic| diagnostic.code == "unsupported_cuda_lowering")
-    );
+    let diagnostic = error
+        .diagnostics()
+        .iter()
+        .find(|diagnostic| diagnostic.code == "unsupported_cuda_lowering")
+        .unwrap();
+    assert!(diagnostic.provenance.is_some());
 }
 
 fn chained_inputs_graph(input_count: usize) -> Graph {
