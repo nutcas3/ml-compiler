@@ -208,7 +208,7 @@ fn shared_memory_placement_is_reported_until_lowered() {
 }
 
 #[test]
-fn explicit_intermediate_global_memory_is_rejected_until_spills_exist() {
+fn explicit_intermediate_global_memory_is_materialized_by_fusion_boundaries() {
     let graph = Graph::new();
     let x = graph.input::<f32, _>("x", [4]);
     let a = x.relu().memory_space(MemorySpace::Global);
@@ -216,13 +216,10 @@ fn explicit_intermediate_global_memory_is_rejected_until_spills_exist() {
     graph.output("y", &y);
 
     let compilation = compile_graph(&graph);
-    let error = lower_cuda(&compilation, &CudaConfig::new()).unwrap_err();
-    assert!(
-        error
-            .diagnostics()
-            .iter()
-            .any(|diagnostic| diagnostic.code == "unsupported_cuda_memory_space")
-    );
+    let module = lower_cuda(&compilation, &CudaConfig::new()).unwrap();
+    assert_eq!(module.kernels().len(), 2);
+    assert_eq!(module.kernels()[0].output(), a.id());
+    assert_eq!(module.kernels()[1].output(), y.id());
 }
 
 #[test]

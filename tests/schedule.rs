@@ -99,9 +99,10 @@ fn shared_memory_placement_controls_synchronization_and_estimate() {
     graph.output("y", &b);
 
     let compilation = compile_graph(&graph);
+    assert_eq!(compilation.ir().schedules().len(), 2);
     let schedule = &compilation.ir().schedules()[0];
     assert_eq!(schedule.memory_placements()[&a.id()], MemorySpace::Shared);
-    assert_eq!(schedule.memory_placements()[&b.id()], MemorySpace::Global);
+    assert!(!schedule.memory_placements().contains_key(&b.id()));
     assert_eq!(schedule.synchronization(), Synchronization::BlockWide);
     assert_eq!(schedule.shared_memory_estimate_bytes(), 16);
 }

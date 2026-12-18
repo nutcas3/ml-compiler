@@ -193,6 +193,8 @@ Fusion legality should consider:
 - resource limits
 - determinism requirements
 
+A memory-placement directive participates in legality rather than being treated as a profitability hint. In particular, fusing across a producer would make that producer an intermediate register-resident value. A producer explicitly requiring non-register memory therefore blocks automatic fusion and makes user-required fusion contradictory unless the compiler can implement the requested placement.
+
 ### Fusion Profitability Inputs
 
 Profitability may consider:

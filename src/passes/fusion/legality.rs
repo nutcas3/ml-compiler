@@ -1,5 +1,5 @@
 use super::chain::Consumers;
-use crate::ir::{CompilerIr, Dim, Directive, Node, NodeId, Op, broadcast_shapes};
+use crate::ir::{CompilerIr, Dim, Directive, MemorySpace, Node, NodeId, Op, broadcast_shapes};
 use crate::passes::DecisionOutcome;
 use std::collections::BTreeMap;
 
@@ -42,6 +42,9 @@ pub(super) fn matmul_epilogue_edge_rejection(
             DecisionOutcome::RejectedUserForbidden,
             "an operation carries a no_fuse constraint",
         ));
+    }
+    if let Some(rejection) = intermediate_memory_rejection(ir, producer) {
+        return Some(rejection);
     }
     if is_graph_output(ir, producer) {
         return Some((
@@ -115,6 +118,9 @@ pub(super) fn fusion_edge_rejection(
             "an operation carries a no_fuse constraint",
         ));
     }
+    if let Some(rejection) = intermediate_memory_rejection(ir, producer) {
+        return Some(rejection);
+    }
     if is_graph_output(ir, producer) {
         return Some((
             DecisionOutcome::RejectedIllegal,
@@ -140,6 +146,21 @@ pub(super) fn fusion_edge_rejection(
         ));
     }
     None
+}
+
+fn intermediate_memory_rejection(
+    ir: &CompilerIr,
+    producer: NodeId,
+) -> Option<(DecisionOutcome, &'static str)> {
+    let requires_materialization = ir.directives.get(&producer).is_some_and(|directives| {
+        directives.iter().any(|directive| {
+            matches!(directive, Directive::MemorySpace(space) if *space != MemorySpace::Register)
+        })
+    });
+    requires_materialization.then_some((
+        DecisionOutcome::RejectedUserForbidden,
+        "producer memory placement requires materialization outside fused registers",
+    ))
 }
 
 pub(super) fn elementwise_producer_count(ir: &CompilerIr, node: &Node) -> usize {

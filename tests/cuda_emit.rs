@@ -275,3 +275,28 @@ fn oversized_size_literals_are_emitted_with_explicit_unsigned_suffixes() {
     let source = cuda_source(&graph);
     assert!(source.contains(&format!("mlc_reduce_0 < {}ULL", usize::MAX)));
 }
+
+#[test]
+fn explicit_global_intermediate_memory_prevents_automatic_elementwise_fusion() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [4]);
+    let a = x.relu().memory_space(ml_compiler::MemorySpace::Global);
+    let y = a.exp();
+    graph.output("y", &y);
+
+    let source = cuda_source(&graph);
+    assert_eq!(source.matches("extern \"C\" __global__").count(), 2);
+}
+
+#[test]
+fn explicit_global_matmul_result_prevents_automatic_epilogue_fusion() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [2, 2]);
+    let w = graph.input::<f32, _>("w", [2, 2]);
+    let z = x.matmul(&w).memory_space(ml_compiler::MemorySpace::Global);
+    let y = z.relu();
+    graph.output("y", &y);
+
+    let source = cuda_source(&graph);
+    assert_eq!(source.matches("extern \"C\" __global__").count(), 2);
+}

@@ -188,6 +188,47 @@ fn illegal_required_fusion_group_fails_compilation() {
 }
 
 #[test]
+fn nonregister_intermediate_memory_directive_blocks_automatic_fusion() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [4]);
+    let a = x.relu().memory_space(ml_compiler::MemorySpace::Global);
+    let b = a.exp();
+    graph.output("y", &b);
+
+    let compilation = compile_graph(&graph);
+    assert!(compilation.ir().fusion_regions().is_empty());
+    let report = compilation
+        .reports()
+        .iter()
+        .find(|report| report.contract().name == "fusion-analysis")
+        .unwrap();
+    assert!(report.decisions().iter().any(|decision| {
+        decision.outcome() == DecisionOutcome::RejectedUserForbidden
+            && decision.nodes() == [a.id(), b.id()]
+    }));
+}
+
+#[test]
+fn required_fusion_conflicting_with_materialization_directive_fails() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [4]);
+    let a = x
+        .relu()
+        .fuse_group("epilogue")
+        .memory_space(ml_compiler::MemorySpace::Global);
+    let b = a.exp().fuse_group("epilogue");
+    graph.output("y", &b);
+
+    let CompileError::Validation(error) = compile(&graph, &CompileConfig::new()).unwrap_err();
+    assert!(
+        error
+            .diagnostics()
+            .iter()
+            .any(|diagnostic| diagnostic.code == "illegal_fusion_group")
+    );
+}
+
+#[test]
 fn multiple_independent_chains_get_disjoint_deterministic_regions() {
     let graph = Graph::new();
     let x = graph.input::<f32, _>("x", [2]);

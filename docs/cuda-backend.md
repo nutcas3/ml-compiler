@@ -209,6 +209,7 @@ Implemented consequences:
 - reductions and matmul accumulation use fixed serial ordering
 - shared-memory placement requests are rejected until lowering exists
 - fused graph outputs are materialized by separate kernels when required by graph semantics
+- non-register memory-placement directives on intermediates prevent automatic fusion so global-memory requests can be honored at kernel boundaries; shared, constant, local, and register-only output placements remain diagnostics until lowering exists
 
 Performance work should proceed incrementally with measurable validation.
 
