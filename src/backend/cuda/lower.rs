@@ -51,7 +51,7 @@ fn lower_schedule(
     let mut diagnostics = Vec::new();
 
     let kind = classify_kernel(ir, nodes, &mut diagnostics);
-    validate_memory_placements(ir, schedule, &mut diagnostics);
+    validate_memory_placements(ir, schedule, output, &mut diagnostics);
 
     if schedule.shared_memory_estimate_bytes() > config.max_shared_memory_bytes() {
         diagnostics.push(Diagnostic::error(
@@ -266,15 +266,25 @@ fn validate_launch_bounds(
 fn validate_memory_placements(
     ir: &CompilerIr,
     schedule: &Schedule,
+    output: NodeId,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     for (node, space) in schedule.memory_placements() {
-        let supported = matches!(space, MemorySpace::Global | MemorySpace::Register);
-        if !supported {
+        let required = if *node == output {
+            MemorySpace::Global
+        } else {
+            MemorySpace::Register
+        };
+        if *space != required {
+            let role = if *node == output {
+                "kernel outputs"
+            } else {
+                "fused intermediate values"
+            };
             diagnostics.push(Diagnostic::error(
                 "unsupported_cuda_memory_space",
                 format!(
-                    "memory space {space} is recorded in schedule metadata but is not implemented by CUDA lowering"
+                    "memory space {space} cannot satisfy the current CUDA lowering: {role} must use {required} memory"
                 ),
                 Some(*node),
             ));

@@ -180,6 +180,41 @@ fn shared_memory_placement_is_reported_until_lowered() {
 }
 
 #[test]
+fn explicit_intermediate_global_memory_is_rejected_until_spills_exist() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [4]);
+    let a = x.relu().memory_space(MemorySpace::Global);
+    let y = a.exp();
+    graph.output("y", &y);
+
+    let compilation = compile_graph(&graph);
+    let error = lower_cuda(&compilation, &CudaConfig::new()).unwrap_err();
+    assert!(
+        error
+            .diagnostics()
+            .iter()
+            .any(|diagnostic| diagnostic.code == "unsupported_cuda_memory_space")
+    );
+}
+
+#[test]
+fn register_only_kernel_outputs_are_rejected() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [4]);
+    let y = x.relu().memory_space(MemorySpace::Register);
+    graph.output("y", &y);
+
+    let compilation = compile_graph(&graph);
+    let error = lower_cuda(&compilation, &CudaConfig::new()).unwrap_err();
+    assert!(
+        error
+            .diagnostics()
+            .iter()
+            .any(|diagnostic| diagnostic.code == "unsupported_cuda_memory_space")
+    );
+}
+
+#[test]
 fn matmul_tile_resource_limits_are_checked() {
     let graph = Graph::new();
     let x = graph.input::<f32, _>("x", [32, 16]);
