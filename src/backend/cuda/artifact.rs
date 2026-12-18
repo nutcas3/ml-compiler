@@ -1,4 +1,6 @@
-use crate::backend::cuda::{CudaConfig, CudaError, CudaModule, emit_cuda, lower_cuda};
+use crate::backend::cuda::{
+    CudaConfig, CudaError, CudaModule, emit_cuda, emit_manifest, lower_cuda,
+};
 use crate::compiler::Compilation;
 
 /// Generated deterministic CUDA source and the kernel IR used to produce it.
@@ -6,11 +8,16 @@ use crate::compiler::Compilation;
 pub struct CudaArtifact {
     module: CudaModule,
     source: String,
+    manifest: String,
 }
 
 impl CudaArtifact {
-    pub(crate) fn new(module: CudaModule, source: String) -> Self {
-        Self { module, source }
+    pub(crate) fn new(module: CudaModule, source: String, manifest: String) -> Self {
+        Self {
+            module,
+            source,
+            manifest,
+        }
     }
 
     /// Returns CUDA-specific kernel IR in deterministic launch order.
@@ -23,6 +30,12 @@ impl CudaArtifact {
     #[must_use]
     pub fn source(&self) -> &str {
         &self.source
+    }
+
+    /// Returns the deterministic machine-readable artifact manifest JSON.
+    #[must_use]
+    pub fn manifest(&self) -> &str {
+        &self.manifest
     }
 }
 
@@ -41,5 +54,6 @@ pub fn generate_cuda(
 ) -> Result<CudaArtifact, CudaError> {
     let module = lower_cuda(compilation, config)?;
     let source = emit_cuda(compilation.ir(), &module, config)?;
-    Ok(CudaArtifact::new(module, source))
+    let manifest = emit_manifest(&module, config);
+    Ok(CudaArtifact::new(module, source, manifest))
 }

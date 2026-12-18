@@ -1,0 +1,116 @@
+use ml_compiler::{CompileConfig, CudaConfig, Graph, compile, generate_cuda};
+
+fn compile_graph(graph: &Graph) -> ml_compiler::Compilation {
+    compile(graph, &CompileConfig::new()).unwrap()
+}
+
+#[test]
+fn manifest_records_target_flags_kernel_metadata_and_launch_shape() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [4]);
+    let y = x.relu().exp();
+    graph.output("y", &y);
+
+    let compilation = compile_graph(&graph);
+    let artifact = generate_cuda(&compilation, &CudaConfig::new()).unwrap();
+    let expected = r#"{
+  "format_version": 1,
+  "generator": "ml-compiler",
+  "source": {
+    "path": "cuda/kernels.cu",
+    "format": "cuda-c++"
+  },
+  "target": {
+    "architecture": "sm_80",
+    "optimization_level": "-O3",
+    "fast_math": false,
+    "max_block_threads": 256,
+    "max_shared_memory_bytes": 49152
+  },
+  "compilation": {
+    "optional": true,
+    "nvcc_cubin_command": "nvcc -arch=sm_80 -O3 -cubin cuda/kernels.cu -o cuda/kernels.cubin",
+    "nvcc_ptx_command": "nvcc -arch=sm_80 -O3 -ptx cuda/kernels.cu -o cuda/kernels.ptx"
+  },
+  "kernels": [
+    {
+      "name": "mlc_kernel_0",
+      "kind": "elementwise",
+      "schedule": "region:0",
+      "nodes": [1, 2],
+      "inputs": [0],
+      "output": 2,
+      "output_dtype": "f32",
+      "output_shape": [4],
+      "tile_sizes": [4],
+      "boundary_handling": "exact",
+      "block_dim": [128, 1, 1],
+      "grid_dim": [1, 1, 1],
+      "shared_memory_bytes": 0
+    }
+  ]
+}
+"#;
+    assert_eq!(artifact.manifest(), expected);
+}
+
+#[test]
+fn fast_math_is_explicitly_recorded_in_compilation_commands() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [4]);
+    let y = x.relu();
+    graph.output("y", &y);
+
+    let compilation = compile_graph(&graph);
+    let config = CudaConfig::new().with_fast_math(true);
+    let artifact = generate_cuda(&compilation, &config).unwrap();
+    assert!(artifact.manifest().contains(r#""fast_math": true"#));
+    assert!(artifact.manifest().contains("--use_fast_math"));
+    assert!(artifact.source().contains("// fast_math: true"));
+}
+
+#[test]
+fn matmul_manifest_records_two_dimensional_launch_geometry() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [20, 3]);
+    let w = graph.input::<f32, _>("w", [3, 18]);
+    let y = x.matmul(&w);
+    graph.output("y", &y);
+
+    let compilation = compile_graph(&graph);
+    let artifact = generate_cuda(&compilation, &CudaConfig::new()).unwrap();
+    assert!(artifact.manifest().contains(r#""block_dim": [16, 16, 1]"#));
+    assert!(artifact.manifest().contains(r#""grid_dim": [2, 2, 1]"#));
+}
+
+#[test]
+fn invalid_cuda_configuration_is_a_structured_diagnostic() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [4]);
+    let y = x.relu();
+    graph.output("y", &y);
+
+    let compilation = compile_graph(&graph);
+    let config = CudaConfig::new().with_architecture("");
+    let error = generate_cuda(&compilation, &config).unwrap_err();
+    assert!(
+        error
+            .diagnostics()
+            .iter()
+            .any(|diagnostic| diagnostic.code == "invalid_cuda_config")
+    );
+}
+
+#[test]
+fn manifest_is_deterministic() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [4]);
+    let y = x.relu().exp();
+    graph.output("y", &y);
+
+    let compilation = compile_graph(&graph);
+    let config = CudaConfig::new();
+    let first = generate_cuda(&compilation, &config).unwrap();
+    let second = generate_cuda(&compilation, &config).unwrap();
+    assert_eq!(first.manifest(), second.manifest());
+}

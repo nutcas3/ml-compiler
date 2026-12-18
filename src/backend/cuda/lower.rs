@@ -18,6 +18,7 @@ use std::collections::BTreeSet;
 pub fn lower_cuda(compilation: &Compilation, config: &CudaConfig) -> Result<CudaModule, CudaError> {
     let ir = compilation.ir();
     let mut diagnostics = Vec::new();
+    validate_config(config, &mut diagnostics);
     validate_static_ir(ir, &mut diagnostics);
     if !diagnostics.is_empty() {
         return Err(CudaError::new(diagnostics));
@@ -260,6 +261,30 @@ fn kernel_inputs(ir: &CompilerIr, nodes: &[NodeId]) -> Vec<NodeId> {
         }
     }
     inputs.into_iter().collect()
+}
+
+fn validate_config(config: &CudaConfig, diagnostics: &mut Vec<Diagnostic>) {
+    if config.architecture().trim().is_empty() {
+        diagnostics.push(Diagnostic::error(
+            "invalid_cuda_config",
+            "CUDA target architecture must not be empty",
+            None,
+        ));
+    }
+    if config.optimization_level().trim().is_empty() {
+        diagnostics.push(Diagnostic::error(
+            "invalid_cuda_config",
+            "CUDA optimization level must not be empty",
+            None,
+        ));
+    }
+    if config.max_block_threads() == 0 {
+        diagnostics.push(Diagnostic::error(
+            "invalid_cuda_config",
+            "CUDA block-thread limit must be greater than zero",
+            None,
+        ));
+    }
 }
 
 fn validate_static_ir(ir: &CompilerIr, diagnostics: &mut Vec<Diagnostic>) {
