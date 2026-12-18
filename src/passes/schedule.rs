@@ -285,6 +285,13 @@ fn validate_tiles(
                 Some(*node),
             ));
         }
+        if sizes.contains(&0) {
+            diagnostics.push(Diagnostic::error(
+                "invalid_tile_shape",
+                "tile dimensions must be greater than zero",
+                Some(*node),
+            ));
+        }
         distinct_tiles.insert(sizes);
     }
     if distinct_tiles.len() > 1 {

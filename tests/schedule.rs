@@ -203,6 +203,23 @@ fn no_fuse_preserves_topological_kernel_launch_order() {
 }
 
 #[test]
+fn zero_tile_dimensions_are_rejected() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [4]);
+    let y = x.relu().tile(&[0]);
+    graph.output("y", &y);
+
+    let error = compile(&graph, &CompileConfig::new()).unwrap_err();
+    let ml_compiler::CompileError::Validation(error) = error;
+    assert!(
+        error
+            .diagnostics()
+            .iter()
+            .any(|diagnostic| diagnostic.code == "invalid_tile_directive")
+    );
+}
+
+#[test]
 fn fused_kernel_schedules_wait_for_independent_operand_producers() {
     let graph = Graph::new();
     let x = graph.input::<f32, _>("x", [2, 3]);

@@ -76,6 +76,75 @@ fn symbolic_shapes_are_backend_diagnostics() {
 }
 
 #[test]
+fn zero_sized_tensors_are_structured_backend_diagnostics() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [0, 3]);
+    let y = x.relu();
+    graph.output("y", &y);
+
+    let compilation = compile_graph(&graph);
+    let error = lower_cuda(&compilation, &CudaConfig::new()).unwrap_err();
+    assert!(
+        error
+            .diagnostics()
+            .iter()
+            .any(|diagnostic| diagnostic.code == "unsupported_cuda_shape")
+    );
+}
+
+#[test]
+fn element_count_overflow_is_a_structured_backend_diagnostic() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [usize::MAX, 2]);
+    let y = x.relu();
+    graph.output("y", &y);
+
+    let compilation = compile_graph(&graph);
+    let error = lower_cuda(&compilation, &CudaConfig::new()).unwrap_err();
+    assert!(
+        error
+            .diagnostics()
+            .iter()
+            .any(|diagnostic| diagnostic.code == "unsupported_cuda_shape")
+    );
+}
+
+#[test]
+fn cuda_block_thread_limit_is_validated() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [4]);
+    let y = x.relu();
+    graph.output("y", &y);
+
+    let compilation = compile_graph(&graph);
+    let config = CudaConfig::new().with_max_block_threads(1025);
+    let error = lower_cuda(&compilation, &config).unwrap_err();
+    assert!(
+        error
+            .diagnostics()
+            .iter()
+            .any(|diagnostic| diagnostic.code == "invalid_cuda_config")
+    );
+}
+
+#[test]
+fn cuda_grid_launch_limits_are_validated() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [usize::MAX]);
+    let y = x.relu();
+    graph.output("y", &y);
+
+    let compilation = compile_graph(&graph);
+    let error = lower_cuda(&compilation, &CudaConfig::new()).unwrap_err();
+    assert!(
+        error
+            .diagnostics()
+            .iter()
+            .any(|diagnostic| diagnostic.code == "cuda_resource_limit")
+    );
+}
+
+#[test]
 fn shared_memory_placement_is_reported_until_lowered() {
     let graph = Graph::new();
     let x = graph.input::<f32, _>("x", [4]);

@@ -75,6 +75,17 @@ fn lower_schedule(
         None => 0,
     };
 
+    if let Some(kind) = kind {
+        validate_launch_bounds(
+            kind,
+            &output_shape,
+            schedule,
+            block_threads,
+            output,
+            &mut diagnostics,
+        );
+    }
+
     if matches!(
         kind,
         Some(CudaKernelKind::Elementwise | CudaKernelKind::Reduce)
@@ -204,6 +215,51 @@ fn validate_reduce_lowering(node: &Node, op: ReduceOp, diagnostics: &mut Vec<Dia
     }
 }
 
+fn validate_launch_bounds(
+    kind: CudaKernelKind,
+    output_shape: &[usize],
+    schedule: &Schedule,
+    block_threads: usize,
+    output: NodeId,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    const MAX_GRID_X: usize = (u32::MAX / 2) as usize;
+    const MAX_GRID_Y: usize = 65_535;
+
+    let (grid_x, grid_y) = match kind {
+        CudaKernelKind::Elementwise | CudaKernelKind::Reduce => {
+            if block_threads == 0 {
+                return;
+            }
+            let elements = output_shape.iter().product::<usize>();
+            (elements.div_ceil(block_threads), 1)
+        }
+        CudaKernelKind::Matmul => {
+            if schedule.tile_sizes().len() != 2 || output_shape.len() != 2 {
+                return;
+            }
+            (
+                output_shape[1].div_ceil(schedule.tile_sizes()[1]),
+                output_shape[0].div_ceil(schedule.tile_sizes()[0]),
+            )
+        }
+    };
+    if grid_x > MAX_GRID_X {
+        diagnostics.push(Diagnostic::error(
+            "cuda_resource_limit",
+            format!("CUDA grid x dimension {grid_x} exceeds the launch limit {MAX_GRID_X}"),
+            Some(output),
+        ));
+    }
+    if grid_y > MAX_GRID_Y {
+        diagnostics.push(Diagnostic::error(
+            "cuda_resource_limit",
+            format!("CUDA grid y dimension {grid_y} exceeds the launch limit {MAX_GRID_Y}"),
+            Some(output),
+        ));
+    }
+}
+
 fn validate_memory_placements(
     ir: &CompilerIr,
     schedule: &Schedule,
@@ -294,6 +350,13 @@ fn validate_config(config: &CudaConfig, diagnostics: &mut Vec<Diagnostic>) {
             None,
         ));
     }
+    if config.max_block_threads() > 1024 {
+        diagnostics.push(Diagnostic::error(
+            "invalid_cuda_config",
+            "CUDA block-thread limit exceeds the architectural maximum of 1024 threads",
+            None,
+        ));
+    }
 }
 
 fn validate_static_ir(ir: &CompilerIr, diagnostics: &mut Vec<Diagnostic>) {
@@ -309,6 +372,25 @@ fn validate_static_ir(ir: &CompilerIr, diagnostics: &mut Vec<Diagnostic>) {
                 "CUDA lowering currently requires statically known tensor shapes",
                 Some(node.id),
             ));
+            continue;
+        }
+
+        let shape = static_shape(&node.ty.shape).expect("static dimensions prevalidated");
+        let elements = shape
+            .iter()
+            .try_fold(1usize, |total, extent| total.checked_mul(*extent));
+        match elements {
+            Some(0) => diagnostics.push(Diagnostic::error(
+                "unsupported_cuda_shape",
+                "CUDA lowering currently rejects zero-sized tensors because they cannot form a valid launch grid",
+                Some(node.id),
+            )),
+            None => diagnostics.push(Diagnostic::error(
+                "unsupported_cuda_shape",
+                "tensor element count exceeds the host size type",
+                Some(node.id),
+            )),
+            Some(_) => {}
         }
     }
 }
