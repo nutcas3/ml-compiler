@@ -1,4 +1,4 @@
-use crate::ir::{CompilerIr, Diagnostic, Directive};
+use crate::ir::{CompilerIr, Diagnostic, Directive, Op};
 use crate::passes::{
     DecisionOutcome, IrLayer, Pass, PassContract, PassReport, TransformationDecision,
 };
@@ -31,6 +31,13 @@ impl Pass for DirectiveResolution {
 
         for (node, directives) in &mut ir.directives {
             validate_directives(*node, directives, &fuse_group_sizes, &mut diagnostics);
+            if matches!(ir.nodes[node.index()].op, Op::Input { .. }) && !directives.is_empty() {
+                diagnostics.push(Diagnostic::error(
+                    "unsupported_directive_target",
+                    "optimization directives on input nodes are not implemented because inputs do not have computation schedules",
+                    Some(*node),
+                ));
+            }
 
             let original = directives.clone();
             directives.sort();
