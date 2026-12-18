@@ -127,9 +127,11 @@ fn classify_kernel(
                 validate_reduce_lowering(node, *op, diagnostics);
                 Some(CudaKernelKind::Reduce)
             }
-            Op::Unary { .. }
-            | Op::Binary { .. }
-            | Op::Cast { .. }
+            Op::Unary { .. } | Op::Binary { .. } => {
+                validate_elementwise_arithmetic(node, diagnostics);
+                Some(CudaKernelKind::Elementwise)
+            }
+            Op::Cast { .. }
             | Op::BroadcastTo { .. }
             | Op::Reshape { .. }
             | Op::Transpose { .. } => Some(CudaKernelKind::Elementwise),
@@ -157,6 +159,20 @@ fn classify_kernel(
         nodes.first().copied(),
     ));
     None
+}
+
+fn validate_elementwise_arithmetic(node: &Node, diagnostics: &mut Vec<Diagnostic>) {
+    if node.ty.dtype != DType::F32 {
+        diagnostics.push(Diagnostic::error(
+            "unsupported_cuda_lowering",
+            format!(
+                "{} arithmetic over {} is not lowered because CPU reference semantics include checked integer errors",
+                node.op.kind(),
+                node.ty.dtype
+            ),
+            Some(node.id),
+        ));
+    }
 }
 
 fn validate_reduce_lowering(node: &Node, op: ReduceOp, diagnostics: &mut Vec<Diagnostic>) {

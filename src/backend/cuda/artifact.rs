@@ -1,0 +1,45 @@
+use crate::backend::cuda::{CudaConfig, CudaError, CudaModule, emit_cuda, lower_cuda};
+use crate::compiler::Compilation;
+
+/// Generated deterministic CUDA source and the kernel IR used to produce it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CudaArtifact {
+    module: CudaModule,
+    source: String,
+}
+
+impl CudaArtifact {
+    pub(crate) fn new(module: CudaModule, source: String) -> Self {
+        Self { module, source }
+    }
+
+    /// Returns CUDA-specific kernel IR in deterministic launch order.
+    #[must_use]
+    pub fn module(&self) -> &CudaModule {
+        &self.module
+    }
+
+    /// Returns deterministic CUDA C++ source.
+    #[must_use]
+    pub fn source(&self) -> &str {
+        &self.source
+    }
+}
+
+/// Lowers compiled IR and emits deterministic CUDA C++ source.
+///
+/// Generation does not invoke `nvcc` or require CUDA hardware. Unsupported
+/// programs are rejected with structured diagnostics rather than malformed
+/// source.
+///
+/// # Errors
+///
+/// Returns [`CudaError`] when kernel lowering or source emission fails.
+pub fn generate_cuda(
+    compilation: &Compilation,
+    config: &CudaConfig,
+) -> Result<CudaArtifact, CudaError> {
+    let module = lower_cuda(compilation, config)?;
+    let source = emit_cuda(compilation.ir(), &module, config)?;
+    Ok(CudaArtifact::new(module, source))
+}
