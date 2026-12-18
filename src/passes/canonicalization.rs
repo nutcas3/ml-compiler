@@ -117,3 +117,73 @@ fn op_input(op: &Op) -> crate::ir::NodeId {
         _ => unreachable!("layout operation input requested for non-layout operation"),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ir::{DType, Dim, Node, NodeId, TensorType};
+    use crate::passes::Pass;
+    use std::collections::BTreeMap;
+
+    fn ty() -> TensorType {
+        TensorType {
+            dtype: DType::F32,
+            shape: vec![Dim::Const(2)],
+        }
+    }
+
+    #[test]
+    fn canonicalization_is_idempotent_for_supported_rewrites() {
+        let input = Node {
+            id: NodeId::new(0),
+            op: Op::Input {
+                name: "x".to_string(),
+            },
+            ty: ty(),
+            provenance: None,
+        };
+        let reshape = Node {
+            id: NodeId::new(1),
+            op: Op::Reshape {
+                input: input.id,
+                target_shape: ty().shape,
+            },
+            ty: ty(),
+            provenance: None,
+        };
+        let transpose = Node {
+            id: NodeId::new(2),
+            op: Op::Transpose {
+                input: reshape.id,
+                permutation: vec![0],
+            },
+            ty: ty(),
+            provenance: None,
+        };
+        let broadcast = Node {
+            id: NodeId::new(3),
+            op: Op::BroadcastTo {
+                input: transpose.id,
+                target_shape: ty().shape,
+            },
+            ty: ty(),
+            provenance: None,
+        };
+        let mut ir = CompilerIr::new(
+            vec![input, reshape, transpose, broadcast],
+            vec![("y".to_string(), NodeId::new(3))],
+            BTreeMap::new(),
+        );
+        let pass = Canonicalization;
+        let mut first_report = PassReport::new(pass.contract(), ir.nodes().len());
+        pass.run(&mut ir, &mut first_report).unwrap();
+        assert_eq!(ir.nodes().len(), 1);
+
+        let after_first = ir.clone();
+        let mut second_report = PassReport::new(pass.contract(), ir.nodes().len());
+        pass.run(&mut ir, &mut second_report).unwrap();
+
+        assert_eq!(ir, after_first);
+        assert!(second_report.decisions().is_empty());
+    }
+}
