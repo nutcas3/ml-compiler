@@ -162,6 +162,9 @@ fn classify_kernel(
         .iter()
         .all(|node| matches!(node_at(ir, *node).op, Op::Unary { .. } | Op::Binary { .. }))
     {
+        for node in nodes {
+            validate_elementwise_arithmetic(node_at(ir, *node), diagnostics);
+        }
         return Some(CudaKernelKind::Elementwise);
     }
 

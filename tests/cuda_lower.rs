@@ -58,6 +58,24 @@ fn sum_reduction_lowers_to_reduction_kernel() {
 }
 
 #[test]
+fn fused_checked_integer_arithmetic_is_not_miscompiled() {
+    let graph = Graph::new();
+    let x = graph.input::<i32, _>("x", [4]);
+    let a = x.add(&x);
+    let y = a.multiply(&a);
+    graph.output("y", &y);
+
+    let compilation = compile_graph(&graph);
+    let error = lower_cuda(&compilation, &CudaConfig::new()).unwrap_err();
+    assert!(
+        error
+            .diagnostics()
+            .iter()
+            .any(|diagnostic| diagnostic.code == "unsupported_cuda_lowering")
+    );
+}
+
+#[test]
 fn symbolic_shapes_are_backend_diagnostics() {
     let graph = Graph::new();
     let n = Graph::dim("n");
