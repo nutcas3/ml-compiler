@@ -2,7 +2,7 @@ use crate::dsl::validation::arithmetic::{
     validate_binary, validate_matmul, validate_reduce, validate_unary,
 };
 use crate::dsl::validation::shape::{validate_broadcast, validate_reshape, validate_transpose};
-use crate::ir::{Diagnostic, Node, NodeId, Op, TensorType, format_shape};
+use crate::ir::{Diagnostic, Node, NodeId, Op, TensorType, attach_provenance, format_shape};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod arithmetic;
@@ -49,7 +49,7 @@ pub(crate) fn validate_graph_parts(
         }
     }
 
-    diagnostics
+    attach_provenance(nodes, diagnostics)
 }
 
 pub(crate) fn validate_nodes(nodes: &[Node], diagnostics: &mut Vec<Diagnostic>) {

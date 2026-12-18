@@ -3,7 +3,7 @@ mod schedule;
 use schedule::validate_schedules;
 
 use crate::dsl::validation::validate_graph_parts;
-use crate::ir::{CompilerIr, Diagnostic, FusionKind, NodeId, Op};
+use crate::ir::{CompilerIr, Diagnostic, FusionKind, NodeId, Op, attach_provenance};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) fn validate_compiler_ir(ir: &CompilerIr, require_schedules: bool) -> Vec<Diagnostic> {
@@ -11,7 +11,7 @@ pub(crate) fn validate_compiler_ir(ir: &CompilerIr, require_schedules: bool) -> 
     validate_directive_references(ir, &mut diagnostics);
     validate_fusion_regions(ir, &mut diagnostics);
     validate_schedules(ir, require_schedules, &mut diagnostics);
-    diagnostics
+    attach_provenance(ir.nodes(), diagnostics)
 }
 
 fn validate_directive_references(ir: &CompilerIr, diagnostics: &mut Vec<Diagnostic>) {

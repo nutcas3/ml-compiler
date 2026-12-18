@@ -1,4 +1,4 @@
-use crate::ir::{CompilerIr, Diagnostic, ValidationError};
+use crate::ir::{CompilerIr, Diagnostic, ValidationError, attach_provenance};
 use crate::passes::{
     PassContract, PassReport, algebraic::AlgebraicSimplification,
     canonicalization::Canonicalization, dce::DeadCodeElimination, directives::DirectiveResolution,
@@ -98,7 +98,9 @@ impl PassManager {
             let contract = pass.contract();
             let mut report = PassReport::new(contract, ir.nodes.len());
             let snapshot_before = self.capture_ir_snapshots.then(|| ir.clone());
-            pass.run(ir, &mut report).map_err(ValidationError::new)?;
+            pass.run(ir, &mut report).map_err(|diagnostics| {
+                ValidationError::new(attach_provenance(ir.nodes(), diagnostics))
+            })?;
             validate_report_outcomes(contract, &report)?;
 
             if self.validate_after_passes {

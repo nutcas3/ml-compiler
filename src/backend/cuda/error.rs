@@ -1,4 +1,4 @@
-use crate::ir::Diagnostic;
+use crate::ir::{CompilerIr, Diagnostic, attach_provenance};
 use std::fmt;
 
 /// Structured CUDA backend failure.
@@ -10,6 +10,11 @@ pub struct CudaError {
 impl CudaError {
     pub(crate) fn new(diagnostics: Vec<Diagnostic>) -> Self {
         Self { diagnostics }
+    }
+
+    pub(crate) fn with_provenance(mut self, ir: &CompilerIr) -> Self {
+        self.diagnostics = attach_provenance(ir.nodes(), self.diagnostics);
+        self
     }
 
     /// Returns backend diagnostics in deterministic emission order.

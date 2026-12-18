@@ -34,11 +34,16 @@ fn no_fuse_conflicts_with_multi_node_required_fusion_group() {
     graph.output("z", &z);
 
     let CompileError::Validation(error) = compile_error(&graph);
+    let diagnostic = error
+        .diagnostics()
+        .iter()
+        .find(|diagnostic| diagnostic.code == "conflicting_fuse_directives")
+        .unwrap();
+    assert!(diagnostic.provenance.is_some());
     assert!(
-        error
-            .diagnostics()
-            .iter()
-            .any(|diagnostic| diagnostic.code == "conflicting_fuse_directives")
+        diagnostic
+            .to_string()
+            .contains("tests/directive_resolution.rs")
     );
 }
 

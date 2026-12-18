@@ -11,6 +11,7 @@ mod schedule;
 mod shape;
 mod tensor_type;
 
+pub(crate) use diagnostic::attach_provenance;
 pub use diagnostic::{Diagnostic, Severity, ValidationError};
 pub use dim::{Dim, IntoShape};
 pub use directive::{Directive, MemorySpace};
