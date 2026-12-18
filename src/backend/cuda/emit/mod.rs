@@ -61,6 +61,8 @@ fn emit_header(source: &mut String, config: &CudaConfig) {
     source.push_str(
         "#include <climits>
 
+using std::size_t;
+
 ",
     );
     source.push_str(

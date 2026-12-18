@@ -28,6 +28,8 @@ fn fused_elementwise_source_matches_deterministic_snapshot() {
 #include <cfloat>
 #include <climits>
 
+using std::size_t;
+
 __device__ __forceinline__ int mlc_f32_to_i32_saturating(float value) {
     if (isnan(value)) {
         return 0;
