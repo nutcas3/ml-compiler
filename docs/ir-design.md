@@ -109,7 +109,7 @@ Candidate dtypes:
 - `u32`
 - `bool`
 
-The initial implementation can narrow this list to `f32`, `f16`, `i32`, and `bool`.
+The implemented compiler currently supports only `f32`, `i32`, and `bool`. Other dtypes require explicit interpreter, validation, and backend semantics before they are added.
 
 ### Dimension Representation
 
@@ -125,11 +125,11 @@ Initial recommendation:
 Dim = constant integer | named symbol
 ```
 
-Affine expressions should be added when needed for reshape, slicing, or dynamic-shape verification.
+The implementation currently supports exactly the recommended subset: constant integers and named symbols. Affine expressions should be added when needed for reshape, slicing, or dynamic-shape verification.
 
 ### Core Operations
 
-Initial operation families:
+Long-term operation families:
 
 #### Inputs and Outputs
 
@@ -178,7 +178,9 @@ Initial operation families:
 
 - `cast`
 
-Reductions and matmul need explicit semantics around accumulation dtype. Accumulation precision must not be accidental.
+Reductions and matmul need explicit semantics around accumulation dtype. Accumulation precision must not be accidental. The current implementation uses the input dtype as the fixed accumulation dtype for supported reductions and `f32` accumulation for rank-2 `f32` matmul; configurable accumulation is future work.
+
+Not every operation family above is implemented. The current frontend/IR subset omits `pow`, `squeeze`, `unsqueeze`, `f16`/`bf16` operations, dynamic control flow, and external operations.
 
 ### Attributes
 
@@ -203,7 +205,7 @@ Each node should carry optional provenance:
 - user-assigned tensor or operation name
 - transformation history
 
-Provenance must survive transformations. When nodes are merged or fused, the resulting node or region should record all contributing provenance entries.
+Implemented nodes carry optional source provenance. Transformation-history accumulation and combined provenance for fused regions remain design work; current fusion regions preserve member node IDs so users can trace contributing operations.
 
 ## Legality Invariants
 
@@ -225,7 +227,7 @@ Validation errors must be deterministic and reported in stable order.
 
 Schedule IR describes execution strategy without changing mathematical semantics.
 
-It is derived from high-level tensor IR through analysis, user directives, and optimization passes.
+It is derived from high-level tensor IR through analysis, user directives, and optimization passes. The implemented schedule subset covers schedule targets, node membership, tile sizes, loop ordering, parallel-axis metadata, memory placement, synchronization requirements, boundary handling, deterministic flags, and conservative resource estimates.
 
 ### Schedule Entities
 
@@ -290,7 +292,7 @@ It is best treated as a distinct conceptual IR, even if implemented using relate
 
 ### Kernel Entities
 
-GPU kernel IR records:
+The complete conceptual GPU kernel IR records:
 
 - kernel name
 - grid dimensions
@@ -322,6 +324,8 @@ GPU kernel IR answers questions such as:
 - how the kernel signature is emitted
 
 This separation makes it possible to inspect scheduling decisions before becoming entangled in CUDA syntax.
+
+The implemented CUDA-specific kernel representation is narrower than the complete conceptual list: it records kernel name and kind, schedule target, member nodes, external inputs, output tensor and dtype, static output shape, tile sizes, boundary handling, required block threads, and shared-memory bytes. Grid dimensions are derived deterministically for the manifest rather than stored as independent mutable state. Synchronization and shared-memory allocation details remain future work because shared-memory lowering is not implemented.
 
 ## External Operation Representation
 
@@ -412,16 +416,18 @@ A serialized node should include or reference:
 
 ## IR Acceptance Criteria
 
-When implemented, the IR milestone is complete when:
+Initial implementation status:
 
-1. High-level tensor IR can represent the initial operation set.
+1. High-level tensor IR represents the implemented operation subset.
 2. Nodes have stable IDs and deterministic ordering.
 3. Shape and dtype metadata can be inferred and validated.
-4. Provenance is attached and survives simple transformations.
-5. Schedule IR can represent fusion groups, tiling, and memory placement.
-6. GPU kernel IR can represent grid/block mapping, predication, shared memory, and synchronization.
-7. IR can be serialized in a deterministic machine-readable form.
+4. Source provenance is attached and survives the current graph transformations through preserved node metadata.
+5. Schedule metadata represents fusion targets, tiling, memory placement, synchronization requirements, boundary handling, and resource estimates.
+6. CUDA-specific kernel IR represents the implemented launch/resource information needed by current templates.
+7. CUDA artifact manifests are deterministic machine-readable JSON.
 8. Validation detects malformed operand references and invalid shape relations.
+
+Not yet complete against the broader design: full IR serialization, pass snapshots, transformation-history provenance, independent grid/block IR entities, shared-memory allocation details, synchronization-point modeling, external operations, richer dtypes, and affine symbolic dimensions.
 
 ## Open Questions
 
