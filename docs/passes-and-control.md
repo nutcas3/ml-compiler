@@ -16,42 +16,35 @@ Many ML compilers rely on heuristics whose behavior is difficult to predict. Sma
 
 ## Pass Manager Requirements
 
-The pass manager must provide:
+The implemented pass manager provides:
 
 1. deterministic pass ordering
-2. explicit pass dependencies
-3. validation before and after passes
-4. pass-specific configuration
-5. structured transformation reports
-6. IR snapshots when requested
-7. stable diagnostics ordering
-8. timing and size metrics for compiler observability
+2. explicit pass contracts
+3. optional validation after every pass
+4. structured transformation reports
+5. stable diagnostics ordering
+6. deterministic node-count and validation metadata in reports
+
+The broader design also requires explicit pass dependencies, pass-specific configuration, IR snapshots, and timing/size metrics. Those observability features are not implemented yet.
 
 The pass manager should not silently catch and ignore pass failures. A pass failure is a compiler error unless the pass contract explicitly says otherwise.
 
 ## Compilation Pipeline
 
-A proposed initial pipeline is:
+The implemented high-level pass pipeline is:
 
 ```text
-1. frontend lowering verification
-2. shape and dtype inference
-3. high-level IR validation
-4. canonicalization
-5. algebraic simplification
-6. directive resolution
-7. dead-code elimination
-8. fusion analysis
-9. fusion legality validation
-10. scheduling analysis
-11. tiling and memory planning
-12. schedule validation
-13. GPU kernel lowering
-14. kernel validation
-15. CUDA source generation
+canonicalization
+  -> algebraic simplification
+  -> directive resolution
+  -> dead-code elimination
+  -> fusion analysis
+  -> schedule analysis
 ```
 
-The exact pipeline may evolve, but ordering must be explicit and stable.
+Frontend validation runs before this pipeline. CUDA kernel lowering, kernel validation, and CUDA source generation run after it through the backend API rather than as passes in the current `PassManager`. Fusion legality is evaluated inside fusion analysis, while tiling and memory metadata are constructed inside schedule analysis.
+
+A future backend pipeline may split fusion legality, tiling, memory planning, schedule validation, kernel lowering, and kernel validation into separate passes if that improves inspectability. Ordering must remain explicit and stable.
 
 ## Pass Contract
 
@@ -145,13 +138,12 @@ The compiler may provide a clear precedence rule for genuinely orthogonal direct
 
 Canonicalization makes later passes simpler by placing IR into a normal form.
 
-Examples:
+Implemented examples:
 
-- flatten nested equivalent reshapes
-- canonicalize transpose/permutation chains
-- sort commutative operation operands only when safe and deterministic
-- eliminate no-op broadcasts or reshapes
+- eliminate no-op broadcasts, reshapes, and transposes when legal
 - normalize reduction axes
+
+Longer-term examples include flattening nested equivalent reshapes, canonicalizing transpose/permutation chains, and sorting commutative operands only when safe and deterministic.
 
 Canonicalization must be conservative around floating-point arithmetic. Reordering operands in floating-point expressions can alter results and should not be treated as automatically bit-preserving.
 
@@ -159,11 +151,9 @@ Canonicalization must be conservative around floating-point arithmetic. Reorderi
 
 Algebraic simplification rewrites obvious mathematical identities.
 
-Potentially safe examples:
+The implemented simplification is deliberately narrow: removal of redundant casts when source and target types are identical.
 
-- `x + 0 -> x` for integer arithmetic
-- `x * 1 -> x` for integer arithmetic
-- removal of redundant casts when source and target types are identical
+Potentially safe future examples include `x + 0 -> x` and `x * 1 -> x` for integer arithmetic.
 
 Floating-point identities require care because NaN, signed zero, infinity, and rounding can affect correctness. The numerical policy in [Verification](verification.md) governs which rewrites are permitted by default.
 
@@ -171,12 +161,16 @@ Floating-point identities require care because NaN, signed zero, infinity, and r
 
 Fusion analysis identifies operations that can legally share a kernel without materializing intermediate results in global memory.
 
-Initial fusion categories:
+Implemented fusion categories:
 
-- elementwise producer-consumer fusion
-- reduction epilogue fusion where legal
-- matmul epilogue fusion for simple pointwise operations
-- broadcast-aware elementwise chains
+- conservative linear elementwise producer-consumer chains with exact shape compatibility
+- simple matmul epilogue fusion for pointwise chains, including broadcast-compatible external epilogue operands
+
+Designed but not implemented categories:
+
+- reduction epilogue fusion
+- broadcast-aware tree fusion
+- multi-consumer fusion with controlled duplication
 
 Initial non-goals:
 
@@ -290,16 +284,17 @@ Benchmark-informed decisions may depend on measured performance in later phases,
 
 ## Pass Acceptance Criteria
 
-When implemented, the pass-control milestone is complete when:
+Initial implementation status:
 
 1. Passes run in explicit deterministic order.
-2. Every pass declares input/output invariants.
+2. Every pass declares input/output layers and invariants.
 3. Validation can run after every pass.
 4. Transformation decisions produce structured reports.
 5. User constraints override compiler profitability decisions.
 6. Contradictory directives produce diagnostics.
-7. IR snapshots can be emitted for debugging.
-8. Identical input and configuration produce identical pass reports and output IR.
+7. Identical input and configuration produce identical pass reports and output IR.
+
+Not yet complete against the broader design: configurable IR snapshots and diffs, pass timing metrics, explicit pass-dependency scheduling, richer hardware resource modeling, reduction epilogue fusion, and broadcast-aware tree fusion.
 
 ## Open Questions
 
