@@ -76,6 +76,8 @@ canonicalization
   - `nvcc` commands
   - kernel kinds, nodes, inputs, outputs, launch geometry, and resource usage
 - Optional shell-free external `nvcc` compilation to cubin or PTX
+- Explicitly allowlisted host optimization levels (`-O0` through `-O3`) so numerically significant flags cannot be hidden in configuration
+- Conservative CUDA kernel-parameter budget validation
 - Structured diagnostics for unsupported operations, dynamic shapes, invalid launch geometry, unsupported tile control, and unimplemented memory spaces
 
 
@@ -249,6 +251,7 @@ AGENTS.md           project verification and maintenance notes
 - Shared-memory placement is represented in schedule metadata but rejected by CUDA lowering until implemented.
 - Explicit tile directives are honored for matmul output tiles but currently rejected for elementwise and reduction CUDA kernels rather than silently ignored.
 - Integer arithmetic whose CPU reference uses checked overflow semantics is rejected by CUDA lowering.
+- CUDA kernel parameters are limited conservatively to 4 KiB because the CUDA toolkit version is not part of the current configuration.
 - Nonlinear unary operations currently support `f32`.
 - Real `nvcc` compilation has not been validated on this machine because `nvcc` is unavailable; process invocation and failure handling are tested with a fake tool.
 - Dynamic control flow, custom kernels, serialization, agentic tuning, and formal proof generation are future work.
