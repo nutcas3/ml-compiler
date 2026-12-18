@@ -75,6 +75,43 @@ fn required_fusion_group_includes_intermediate_chain_operations() {
 }
 
 #[test]
+fn fusion_analysis_creates_automatic_matmul_epilogue_region() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [2, 2]);
+    let w = graph.input::<f32, _>("w", [2, 2]);
+    let z = x.matmul(&w);
+    let a = z.relu();
+    let b = a.exp();
+    graph.output("y", &b);
+
+    let compilation = compile_graph(&graph);
+    assert_eq!(compilation.ir().fusion_regions().len(), 1);
+    let region = &compilation.ir().fusion_regions()[0];
+    assert_eq!(region.kind(), FusionKind::MatmulEpilogue);
+    assert_eq!(region.nodes(), &[z.id(), a.id(), b.id()]);
+    assert_eq!(region.required_group(), None);
+}
+
+#[test]
+fn required_fusion_group_can_cover_a_matmul_epilogue_chain() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [2, 3]);
+    let w = graph.input::<f32, _>("w", [3, 4]);
+    let bias = graph.input::<f32, _>("bias", [4]);
+    let z = x.matmul(&w).fuse_group("dense");
+    let a = z.add(&bias);
+    let b = a.relu().fuse_group("dense");
+    graph.output("y", &b);
+
+    let compilation = compile_graph(&graph);
+    assert_eq!(compilation.ir().fusion_regions().len(), 1);
+    let region = &compilation.ir().fusion_regions()[0];
+    assert_eq!(region.kind(), FusionKind::MatmulEpilogue);
+    assert_eq!(region.nodes(), &[z.id(), a.id(), b.id()]);
+    assert_eq!(region.required_group(), Some("dense"));
+}
+
+#[test]
 fn no_fuse_blocks_automatic_fusion_and_is_reported() {
     let graph = Graph::new();
     let x = graph.input::<f32, _>("x", [4]);

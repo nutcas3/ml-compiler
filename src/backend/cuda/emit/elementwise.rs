@@ -1,9 +1,9 @@
 use super::shared::{
-    broadcast_index_expr, cast_expression, ctype, emit_flat_thread_prologue, node_at, static_shape,
-    transpose_index_expr,
+    binary_expression, broadcast_index_expr, cast_expression, ctype, emit_flat_thread_prologue,
+    node_at, static_shape, transpose_index_expr, unary_expression,
 };
 use crate::backend::cuda::CudaKernel;
-use crate::ir::{BinaryOp, CompilerIr, Diagnostic, Node, NodeId, Op, UnaryOp};
+use crate::ir::{CompilerIr, Diagnostic, Node, NodeId, Op};
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
@@ -60,30 +60,12 @@ fn elementwise_expression(
     match &node.op {
         Op::Unary { op, input } => {
             let input = operand(*input)?;
-            Ok(match op {
-                UnaryOp::Neg => format!("-({input})"),
-                UnaryOp::Exp => format!("expf({input})"),
-                UnaryOp::Log => format!("logf({input})"),
-                UnaryOp::Sqrt => format!("sqrtf({input})"),
-                UnaryOp::Tanh => format!("tanhf({input})"),
-                UnaryOp::Sigmoid => {
-                    format!("__fdiv_rn(1.0f, __fadd_rn(1.0f, expf(-({input}))))")
-                }
-                UnaryOp::Relu => {
-                    format!("mlc_relu_f32({input})")
-                }
-            })
+            Ok(unary_expression(*op, &input))
         }
         Op::Binary { op, lhs, rhs } => {
             let lhs = operand(*lhs)?;
             let rhs = operand(*rhs)?;
-            let function = match op {
-                BinaryOp::Add => "__fadd_rn",
-                BinaryOp::Sub => "__fsub_rn",
-                BinaryOp::Mul => "__fmul_rn",
-                BinaryOp::Div => "__fdiv_rn",
-            };
-            Ok(format!("{function}({lhs}, {rhs})"))
+            Ok(binary_expression(*op, &lhs, &rhs))
         }
         Op::Cast { input, dtype } => {
             let input_node = node_at(ir, *input);

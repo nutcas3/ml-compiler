@@ -162,15 +162,42 @@ fn schedules_are_in_topological_kernel_launch_order() {
     graph.output("y", &b);
 
     let compilation = compile_graph(&graph);
-    assert_eq!(compilation.ir().schedules().len(), 2);
+    assert_eq!(compilation.ir().schedules().len(), 1);
     assert!(matches!(
         compilation.ir().schedules()[0].target(),
-        ScheduleTarget::Node(_)
-    ));
-    assert!(matches!(
-        compilation.ir().schedules()[1].target(),
         ScheduleTarget::Region(_)
     ));
+    assert_eq!(
+        compilation.ir().schedules()[0].nodes(),
+        &[z.id(), a.id(), b.id()]
+    );
+    assert_eq!(
+        compilation.ir().schedules()[0].parallel_axes(),
+        &[] as &[usize]
+    );
+    assert_eq!(
+        compilation.ir().schedules()[0].memory_placements()[&z.id()],
+        MemorySpace::Register
+    );
+    assert_eq!(
+        compilation.ir().schedules()[0].memory_placements()[&b.id()],
+        MemorySpace::Global
+    );
+}
+
+#[test]
+fn no_fuse_preserves_topological_kernel_launch_order() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [2, 2]);
+    let w = graph.input::<f32, _>("w", [2, 2]);
+    let z = x.matmul(&w);
+    let a = z.relu().no_fuse();
+    let b = a.exp();
+    graph.output("y", &b);
+
+    let compilation = compile_graph(&graph);
+    assert_eq!(compilation.ir().schedules().len(), 3);
     assert_eq!(compilation.ir().schedules()[0].nodes(), &[z.id()]);
-    assert_eq!(compilation.ir().schedules()[1].nodes(), &[a.id(), b.id()]);
+    assert_eq!(compilation.ir().schedules()[1].nodes(), &[a.id()]);
+    assert_eq!(compilation.ir().schedules()[2].nodes(), &[b.id()]);
 }

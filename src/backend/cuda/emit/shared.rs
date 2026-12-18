@@ -1,5 +1,5 @@
 use crate::backend::cuda::CudaKernel;
-use crate::ir::{CompilerIr, DType, Dim, Node, NodeId};
+use crate::ir::{BinaryOp, CompilerIr, DType, Dim, Node, NodeId, UnaryOp};
 use std::fmt::Write as _;
 
 pub(super) fn parameter_list(ir: &CompilerIr, kernel: &CudaKernel) -> String {
@@ -27,6 +27,21 @@ pub(super) fn broadcast_index_expr(
     if input_shape == output_shape {
         return Ok("mlc_linear".to_string());
     }
+    let coordinates = (0..output_shape.len())
+        .map(|axis| format!("mlc_coord_{axis}"))
+        .collect::<Vec<_>>();
+    let coordinate_refs = coordinates.iter().map(String::as_str).collect::<Vec<_>>();
+    broadcast_coordinate_index_expr(input_shape, output_shape, &coordinate_refs)
+}
+
+pub(super) fn broadcast_coordinate_index_expr(
+    input_shape: &[usize],
+    output_shape: &[usize],
+    coordinates: &[&str],
+) -> Result<String, String> {
+    if coordinates.len() != output_shape.len() {
+        return Err("coordinate names must match the output rank".to_string());
+    }
     if input_shape.is_empty() {
         return Ok("0".to_string());
     }
@@ -44,13 +59,37 @@ pub(super) fn broadcast_index_expr(
             continue;
         }
         let output_axis = offset + axis;
-        terms.push(format!("(mlc_coord_{output_axis} * {stride})"));
+        terms.push(format!("({} * {stride})", coordinates[output_axis]));
     }
     if terms.is_empty() {
         Ok("0".to_string())
     } else {
         Ok(terms.join(" + "))
     }
+}
+
+pub(super) fn unary_expression(op: UnaryOp, input: &str) -> String {
+    match op {
+        UnaryOp::Neg => format!("-({input})"),
+        UnaryOp::Exp => format!("expf({input})"),
+        UnaryOp::Log => format!("logf({input})"),
+        UnaryOp::Sqrt => format!("sqrtf({input})"),
+        UnaryOp::Tanh => format!("tanhf({input})"),
+        UnaryOp::Sigmoid => {
+            format!("__fdiv_rn(1.0f, __fadd_rn(1.0f, expf(-({input}))))")
+        }
+        UnaryOp::Relu => format!("mlc_relu_f32({input})"),
+    }
+}
+
+pub(super) fn binary_expression(op: BinaryOp, lhs: &str, rhs: &str) -> String {
+    let function = match op {
+        BinaryOp::Add => "__fadd_rn",
+        BinaryOp::Sub => "__fsub_rn",
+        BinaryOp::Mul => "__fmul_rn",
+        BinaryOp::Div => "__fdiv_rn",
+    };
+    format!("{function}({lhs}, {rhs})")
 }
 
 pub(super) fn transpose_index_expr(input_shape: &[usize], permutation: &[usize]) -> String {

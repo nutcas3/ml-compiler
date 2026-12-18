@@ -1,5 +1,6 @@
 use crate::ir::{
-    CompilerIr, Diagnostic, Directive, FusionKind, FusionRegion, Node, NodeId, Op, RegionId,
+    CompilerIr, Diagnostic, Dim, Directive, FusionKind, FusionRegion, Node, NodeId, Op, RegionId,
+    broadcast_shapes,
 };
 use crate::passes::{
     DecisionOutcome, IrLayer, Pass, PassContract, PassReport, TransformationDecision,
@@ -24,7 +25,7 @@ impl Pass for FusionAnalysis {
             guaranteed_invariants: &[
                 "fusion regions are disjoint",
                 "required multi-node fusion groups are represented or diagnosed",
-                "automatic regions are conservative linear elementwise chains",
+                "automatic regions are conservative linear elementwise or matmul-epilogue chains",
             ],
             modifies_semantics: false,
             modifies_numerics: false,
@@ -54,6 +55,13 @@ impl Pass for FusionAnalysis {
             return Err(diagnostics);
         }
 
+        create_automatic_matmul_epilogue_regions(
+            ir,
+            &consumers,
+            &mut assigned,
+            &mut regions,
+            report,
+        );
         create_automatic_regions(ir, &consumers, &mut assigned, &mut regions, report);
         ir.fusion_regions = regions;
         Ok(())
@@ -86,82 +94,42 @@ fn create_required_regions(
             continue;
         }
 
-        let mut region_nodes = BTreeSet::new();
-        let mut group_error = None;
         let sorted_nodes = nodes.iter().copied().collect::<Vec<_>>();
+        let analyzed = validate_group_operations(ir, &sorted_nodes).and_then(|epilogue_group| {
+            expand_required_group(ir, consumers, &sorted_nodes, epilogue_group).and_then(
+                |region_nodes| {
+                    validate_required_chain(consumers, &region_nodes, assigned)?;
+                    Ok((region_nodes, epilogue_group))
+                },
+            )
+        });
 
-        for node in &sorted_nodes {
-            if !is_elementwise(node_at(ir, *node)) {
-                group_error = Some(format!(
-                    "operation {node} is not a supported elementwise operation"
+        let (ordered, epilogue_group) = match analyzed {
+            Ok((region_nodes, epilogue_group)) => (
+                region_nodes.iter().copied().collect::<Vec<_>>(),
+                epilogue_group,
+            ),
+            Err(reason) => {
+                diagnostics.push(Diagnostic::error(
+                    "illegal_fusion_group",
+                    format!("fusion group '{group}' cannot be satisfied: {reason}"),
+                    sorted_nodes.first().copied(),
                 ));
-                break;
+                continue;
             }
-        }
+        };
 
-        if group_error.is_none() {
-            for pair in sorted_nodes.windows(2) {
-                let Some(path) = linear_path(ir, consumers, pair[0], pair[1]) else {
-                    group_error = Some(format!(
-                        "operations {} and {} are not connected by a single linear elementwise chain",
-                        pair[0], pair[1]
-                    ));
-                    break;
-                };
-                for edge in path.windows(2) {
-                    if let Some((_, reason)) =
-                        fusion_edge_rejection(ir, consumers, edge[0], edge[1])
-                    {
-                        group_error = Some(format!(
-                            "fusion across edge {} -> {} is illegal: {reason}",
-                            edge[0], edge[1]
-                        ));
-                        break;
-                    }
-                }
-                if group_error.is_some() {
-                    break;
-                }
-                region_nodes.extend(path);
-            }
-        }
-
-        if group_error.is_none() {
-            let ordered = region_nodes.iter().copied().collect::<Vec<_>>();
-            if is_contiguous_chain(consumers, &ordered) {
-                for node in &ordered {
-                    if let Some(other_group) = assigned.get(node) {
-                        group_error = Some(format!(
-                            "fusion chain overlaps with required group '{other_group}' at {node}"
-                        ));
-                        break;
-                    }
-                }
-            } else {
-                group_error = Some(
-                    "fusion group members do not form one contiguous linear chain".to_string(),
-                );
-            }
-        }
-
-        if let Some(reason) = group_error {
-            let node = sorted_nodes.first().copied();
-            diagnostics.push(Diagnostic::error(
-                "illegal_fusion_group",
-                format!("fusion group '{group}' cannot be satisfied: {reason}"),
-                node,
-            ));
-            continue;
-        }
-
-        let ordered = region_nodes.iter().copied().collect::<Vec<_>>();
         for node in &ordered {
             assigned.insert(*node, group.clone());
         }
         let region_id = RegionId::new(regions.len());
         regions.push(FusionRegion::new(
             region_id,
-            FusionKind::ElementwiseChain,
+            if epilogue_group {
+                FusionKind::MatmulEpilogue
+            } else {
+                FusionKind::ElementwiseChain
+            },
             ordered.clone(),
             Some(group.clone()),
         ));
@@ -171,6 +139,133 @@ fn create_required_regions(
             "formed an explicit region required by a user fusion group",
             ordered,
         ));
+    }
+}
+
+fn validate_group_operations(ir: &CompilerIr, sorted_nodes: &[NodeId]) -> Result<bool, String> {
+    let matmul_count = sorted_nodes
+        .iter()
+        .filter(|node| matches!(node_at(ir, **node).op, Op::Matmul { .. }))
+        .count();
+    if matmul_count > 1 {
+        return Err("a fusion group can contain at most one matmul root operation".to_string());
+    }
+    let epilogue_group = matmul_count == 1;
+    if epilogue_group && !matches!(node_at(ir, sorted_nodes[0]).op, Op::Matmul { .. }) {
+        return Err(
+            "a matmul epilogue fusion group must be ordered after its matmul root".to_string(),
+        );
+    }
+
+    for node in sorted_nodes {
+        let operation = node_at(ir, *node);
+        let supported = is_elementwise(operation)
+            || (epilogue_group && matches!(operation.op, Op::Matmul { .. }));
+        if !supported {
+            return Err(format!(
+                "operation {node} is not supported in elementwise or matmul-epilogue fusion groups"
+            ));
+        }
+    }
+    Ok(epilogue_group)
+}
+
+fn expand_required_group(
+    ir: &CompilerIr,
+    consumers: &Consumers,
+    sorted_nodes: &[NodeId],
+    epilogue_group: bool,
+) -> Result<BTreeSet<NodeId>, String> {
+    let root_shape = node_at(ir, sorted_nodes[0]).ty.shape.clone();
+    let mut region_nodes = BTreeSet::new();
+    for pair in sorted_nodes.windows(2) {
+        let Some(path) = linear_path(ir, consumers, pair[0], pair[1]) else {
+            return Err(format!(
+                "operations {} and {} are not connected by a single linear elementwise chain",
+                pair[0], pair[1]
+            ));
+        };
+        for edge in path.windows(2) {
+            let rejection = if epilogue_group {
+                matmul_epilogue_edge_rejection(ir, consumers, edge[0], edge[1], &root_shape)
+            } else {
+                fusion_edge_rejection(ir, consumers, edge[0], edge[1])
+            };
+            if let Some((_, reason)) = rejection {
+                return Err(format!(
+                    "fusion across edge {} -> {} is illegal: {reason}",
+                    edge[0], edge[1]
+                ));
+            }
+        }
+        region_nodes.extend(path);
+    }
+    Ok(region_nodes)
+}
+
+fn validate_required_chain(
+    consumers: &Consumers,
+    region_nodes: &BTreeSet<NodeId>,
+    assigned: &BTreeMap<NodeId, String>,
+) -> Result<(), String> {
+    let ordered = region_nodes.iter().copied().collect::<Vec<_>>();
+    if !is_contiguous_chain(consumers, &ordered) {
+        return Err("fusion group members do not form one contiguous linear chain".to_string());
+    }
+    for node in &ordered {
+        if let Some(other_group) = assigned.get(node) {
+            return Err(format!(
+                "fusion chain overlaps with required group '{other_group}' at {node}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn create_automatic_matmul_epilogue_regions(
+    ir: &CompilerIr,
+    consumers: &Consumers,
+    assigned: &mut BTreeMap<NodeId, String>,
+    regions: &mut Vec<FusionRegion>,
+    report: &mut PassReport,
+) {
+    for node in &ir.nodes {
+        if !matches!(node.op, Op::Matmul { .. }) || assigned.contains_key(&node.id) {
+            continue;
+        }
+
+        let root_shape = node.ty.shape.clone();
+        let mut chain = vec![node.id];
+        let mut current = node.id;
+        while let Some(next) = single_consumer(consumers, current) {
+            if assigned.contains_key(&next)
+                || matmul_epilogue_edge_rejection(ir, consumers, current, next, &root_shape)
+                    .is_some()
+            {
+                break;
+            }
+            chain.push(next);
+            current = next;
+        }
+
+        if chain.len() > 1 {
+            for node in &chain {
+                assigned.insert(*node, "automatic".to_string());
+            }
+            let region_id = RegionId::new(regions.len());
+            regions.push(FusionRegion::new(
+                region_id,
+                FusionKind::MatmulEpilogue,
+                chain.clone(),
+                None,
+            ));
+            report.push_decision(TransformationDecision::new(
+                DecisionOutcome::AppliedLegalProfitable,
+                region_id.to_string(),
+                "fusing this matmul epilogue avoids materializing the matmul result before pointwise operations",
+                chain,
+            ));
+        }
     }
 }
 
@@ -228,6 +323,27 @@ fn report_rejected_elementwise_edges(
     report: &mut PassReport,
 ) {
     for node in &ir.nodes {
+        if matches!(node.op, Op::Matmul { .. }) {
+            for consumer in consumers.get(&node.id).into_iter().flatten() {
+                if !is_elementwise(node_at(ir, *consumer)) {
+                    continue;
+                }
+                if let Some((outcome, reason)) = matmul_epilogue_edge_rejection(
+                    ir,
+                    consumers,
+                    node.id,
+                    *consumer,
+                    &node.ty.shape,
+                ) {
+                    report.push_decision(TransformationDecision::new(
+                        outcome,
+                        format!("edge:{}->{}", node.id, consumer),
+                        reason,
+                        vec![node.id, *consumer],
+                    ));
+                }
+            }
+        }
         if !is_elementwise(node) {
             continue;
         }
@@ -302,6 +418,79 @@ fn has_fusible_incoming_edge(
             && !assigned.contains_key(producer)
             && fusion_edge_rejection(ir, consumers, *producer, node).is_none()
     })
+}
+
+fn matmul_epilogue_edge_rejection(
+    ir: &CompilerIr,
+    consumers: &Consumers,
+    producer: NodeId,
+    consumer: NodeId,
+    root_shape: &[Dim],
+) -> Option<(DecisionOutcome, &'static str)> {
+    let producer_node = node_at(ir, producer);
+    let consumer_node = node_at(ir, consumer);
+    if !is_elementwise(consumer_node) {
+        return Some((
+            DecisionOutcome::RejectedIllegal,
+            "matmul epilogue fusion supports only unary and binary pointwise operations",
+        ));
+    }
+    if !matches!(producer_node.op, Op::Matmul { .. }) && !is_elementwise(producer_node) {
+        return Some((
+            DecisionOutcome::RejectedIllegal,
+            "matmul epilogue chains must start at a matmul and continue pointwise",
+        ));
+    }
+    if has_no_fuse(ir, producer) || has_no_fuse(ir, consumer) {
+        return Some((
+            DecisionOutcome::RejectedUserForbidden,
+            "an operation carries a no_fuse constraint",
+        ));
+    }
+    if consumer_node.ty.shape != root_shape {
+        return Some((
+            DecisionOutcome::RejectedIllegal,
+            "epilogue operations must preserve the matmul output shape",
+        ));
+    }
+    if consumers.get(&producer).is_none_or(|next| next.len() != 1) {
+        return Some((
+            DecisionOutcome::RejectedUnprofitable,
+            "epilogue producer has multiple consumers and duplicating arithmetic is not conservative",
+        ));
+    }
+
+    match &consumer_node.op {
+        Op::Unary { input, .. } if *input == producer => None,
+        Op::Binary { lhs, rhs, .. } => {
+            let uses_producer = *lhs == producer || *rhs == producer;
+            if !uses_producer {
+                return Some((
+                    DecisionOutcome::RejectedIllegal,
+                    "binary epilogue operations must consume the linear chain value",
+                ));
+            }
+            for operand in [*lhs, *rhs] {
+                if operand == producer {
+                    continue;
+                }
+                let operand_shape = &node_at(ir, operand).ty.shape;
+                let compatible = broadcast_shapes(operand_shape, root_shape)
+                    .is_ok_and(|shape| shape == root_shape);
+                if !compatible {
+                    return Some((
+                        DecisionOutcome::RejectedIllegal,
+                        "binary epilogue operands must broadcast exactly to the matmul output shape",
+                    ));
+                }
+            }
+            None
+        }
+        _ => Some((
+            DecisionOutcome::RejectedIllegal,
+            "epilogue operations must consume the linear chain value",
+        )),
+    }
 }
 
 fn fusion_edge_rejection(

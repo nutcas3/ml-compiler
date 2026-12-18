@@ -154,9 +154,18 @@ fn classify_kernel(
         return Some(CudaKernelKind::Elementwise);
     }
 
+    if nodes.len() > 1
+        && matches!(node_at(ir, nodes[0]).op, Op::Matmul { .. })
+        && nodes[1..]
+            .iter()
+            .all(|node| matches!(node_at(ir, *node).op, Op::Unary { .. } | Op::Binary { .. }))
+    {
+        return Some(CudaKernelKind::Matmul);
+    }
+
     diagnostics.push(Diagnostic::error(
         "unsupported_cuda_lowering",
-        "only linear unary/binary fusion regions are supported by CUDA lowering",
+        "only linear elementwise and matmul-epilogue fusion regions are supported by CUDA lowering",
         nodes.first().copied(),
     ));
     None

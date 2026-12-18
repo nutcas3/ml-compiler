@@ -1,6 +1,6 @@
 use crate::ir::{
-    BoundaryHandling, CompilerIr, Diagnostic, Dim, Directive, MemorySpace, Node, NodeId, Op,
-    Schedule, ScheduleId, ScheduleTarget, Synchronization,
+    BoundaryHandling, CompilerIr, Diagnostic, Dim, Directive, FusionKind, MemorySpace, Node,
+    NodeId, Op, Schedule, ScheduleId, ScheduleTarget, Synchronization,
 };
 use crate::passes::{
     DecisionOutcome, IrLayer, Pass, PassContract, PassReport, TransformationDecision,
@@ -65,7 +65,7 @@ impl Pass for ScheduleAnalysis {
                 (
                     ScheduleTarget::Region(region.id()),
                     region.nodes().to_vec(),
-                    true,
+                    matches!(region.kind(), FusionKind::ElementwiseChain),
                 )
             } else {
                 (

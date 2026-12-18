@@ -139,7 +139,7 @@ fn generated_source_is_deterministic() {
 }
 
 #[test]
-fn kernels_are_emitted_in_topological_dependency_order() {
+fn matmul_epilogue_is_fused_into_one_deterministic_kernel() {
     let graph = Graph::new();
     let x = graph.input::<f32, _>("x", [2, 2]);
     let w = graph.input::<f32, _>("w", [2, 2]);
@@ -148,9 +148,59 @@ fn kernels_are_emitted_in_topological_dependency_order() {
     graph.output("y", &y);
 
     let source = cuda_source(&graph);
+    assert_eq!(source.matches("extern \"C\" __global__").count(), 1);
+    assert!(source.contains("// kind: matmul"));
+    assert!(source.contains("// nodes: 2,3,4"));
+    assert!(source.contains("const float mlc_value_2 = mlc_acc;"));
+    assert!(source.contains("const float mlc_value_3 = mlc_relu_f32(mlc_value_2);"));
+    assert!(source.contains("const float mlc_value_4 = expf(mlc_value_3);"));
+    assert!(source.contains("mlc_tensor_4[mlc_row * mlc_columns + mlc_column] = mlc_value_4;"));
+    assert!(!source.contains("mlc_tensor_2[mlc_row * mlc_columns + mlc_column] = mlc_acc;"));
+}
+
+#[test]
+fn broadcast_bias_is_loaded_with_matmul_output_coordinates_in_epilogue() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [2, 3]);
+    let w = graph.input::<f32, _>("w", [3, 4]);
+    let bias = graph.input::<f32, _>("bias", [4]);
+    let y = x.matmul(&w).add(&bias).relu();
+    graph.output("y", &y);
+
+    let source = cuda_source(&graph);
+    assert_eq!(source.matches("extern \"C\" __global__").count(), 1);
+    assert!(source.contains("// nodes: 3,4,5"));
+    assert!(source.contains("mlc_tensor_2[(mlc_column * 1)]"));
+    assert!(source.contains("__fadd_rn(mlc_value_3, mlc_tensor_2[(mlc_column * 1)])"));
+}
+
+#[test]
+fn no_fuse_keeps_matmul_and_epilogue_as_ordered_separate_kernels() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [2, 2]);
+    let w = graph.input::<f32, _>("w", [2, 2]);
+    let z = x.matmul(&w);
+    let y = z.relu().no_fuse().exp();
+    graph.output("y", &y);
+
+    let source = cuda_source(&graph);
     let matmul_position = source.find("// kind: matmul").unwrap();
     let elementwise_position = source.find("// kind: elementwise").unwrap();
     assert!(matmul_position < elementwise_position);
+}
+
+#[test]
+fn kernels_are_emitted_in_topological_dependency_order() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [2, 2]);
+    let w = graph.input::<f32, _>("w", [2, 2]);
+    let y = x.matmul(&w).sum_axes(&[1]);
+    graph.output("y", &y);
+
+    let source = cuda_source(&graph);
+    let matmul_position = source.find("// kind: matmul").unwrap();
+    let reduce_position = source.find("// kind: reduce").unwrap();
+    assert!(matmul_position < reduce_position);
 }
 
 #[test]
