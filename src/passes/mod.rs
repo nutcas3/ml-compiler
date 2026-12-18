@@ -8,8 +8,10 @@ pub(crate) mod manager;
 mod report;
 pub(crate) mod rewrite;
 pub(crate) mod schedule;
+mod validate;
 
 pub use contract::{IrLayer, PassContract};
 pub use report::{DecisionOutcome, PassReport, TransformationDecision};
 
 pub(crate) use manager::{Pass, PassManager};
+pub(crate) use validate::validate_compiler_ir;

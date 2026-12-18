@@ -1,9 +1,8 @@
-use crate::dsl::validation::validate_graph_parts;
 use crate::ir::{CompilerIr, Diagnostic, ValidationError};
 use crate::passes::{
     PassContract, PassReport, algebraic::AlgebraicSimplification,
     canonicalization::Canonicalization, dce::DeadCodeElimination, directives::DirectiveResolution,
-    fusion::FusionAnalysis, schedule::ScheduleAnalysis,
+    fusion::FusionAnalysis, schedule::ScheduleAnalysis, validate_compiler_ir,
 };
 
 pub(crate) trait Pass {
@@ -46,7 +45,10 @@ impl PassManager {
             pass.run(ir, &mut report).map_err(ValidationError::new)?;
 
             if self.validate_after_passes {
-                let diagnostics = validate_graph_parts(&ir.nodes, &ir.outputs);
+                let diagnostics = validate_compiler_ir(
+                    ir,
+                    matches!(contract.output_layer, crate::passes::IrLayer::Schedule),
+                );
                 if !diagnostics.is_empty() {
                     return Err(ValidationError::new(diagnostics));
                 }

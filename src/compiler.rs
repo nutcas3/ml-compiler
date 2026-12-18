@@ -1,8 +1,7 @@
 use crate::dsl::Graph;
-use crate::dsl::validation::validate_graph_parts;
 use crate::interp::interpret_parts;
 use crate::ir::{CompilerIr, ValidationError};
-use crate::passes::{PassManager, PassReport};
+use crate::passes::{PassManager, PassReport, validate_compiler_ir};
 use crate::{InterpretError, Value};
 use std::collections::BTreeMap;
 use std::fmt;
@@ -72,7 +71,7 @@ impl Compilation {
         &self,
         inputs: &BTreeMap<String, Value>,
     ) -> Result<Vec<(String, Value)>, InterpretError> {
-        let diagnostics = validate_graph_parts(self.ir.nodes(), self.ir.outputs());
+        let diagnostics = validate_compiler_ir(self.ir(), true);
         if !diagnostics.is_empty() {
             return Err(ValidationError::new(diagnostics).into());
         }
