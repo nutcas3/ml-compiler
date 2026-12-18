@@ -221,3 +221,16 @@ fn interface_names_are_json_escaped() {
     assert!(artifact.manifest().contains(r#""name": "input\"\\\n""#));
     assert!(artifact.manifest().contains(r#""name": "output\"\\\t""#));
 }
+
+#[test]
+fn manifest_preserves_unused_declared_inputs_in_the_interface() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [2]);
+    let _unused = graph.input::<f32, _>("unused", [3]);
+    let y = x.relu();
+    graph.output("y", &y);
+
+    let artifact = generate_cuda(&compile_graph(&graph), &CudaConfig::new()).unwrap();
+    assert!(artifact.manifest().contains(r#""name": "x""#));
+    assert!(artifact.manifest().contains(r#""name": "unused""#));
+}
