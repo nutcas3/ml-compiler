@@ -300,3 +300,29 @@ fn explicit_global_matmul_result_prevents_automatic_epilogue_fusion() {
     let source = cuda_source(&graph);
     assert_eq!(source.matches("extern \"C\" __global__").count(), 2);
 }
+
+#[test]
+fn scalar_elementwise_kernel_launches_one_predicated_thread() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", Vec::<usize>::new());
+    let y = x.relu().exp();
+    graph.output("y", &y);
+
+    let source = cuda_source(&graph);
+    assert!(source.contains("if (mlc_linear < 1)"));
+    assert!(!source.contains("mlc_remainder"));
+    assert!(source.contains("mlc_tensor_2[mlc_linear] = mlc_value_2;"));
+}
+
+#[test]
+fn scalar_broadcast_operand_reads_element_zero() {
+    let graph = Graph::new();
+    let scalar = graph.input::<f32, _>("scalar", Vec::<usize>::new());
+    let wide = graph.input::<f32, _>("wide", [4]);
+    let y = scalar.add(&wide);
+    graph.output("y", &y);
+
+    let source = cuda_source(&graph);
+    assert!(source.contains("mlc_tensor_0[0]"));
+    assert!(source.contains("mlc_tensor_1[mlc_linear]"));
+}
