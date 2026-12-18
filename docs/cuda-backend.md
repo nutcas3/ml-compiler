@@ -33,7 +33,7 @@ Implemented output from optional external compilation:
 - `cuda/kernels.cubin` or `cuda/kernels.ptx`
 - the exact process arguments, standard output, standard error, and artifact paths in `NvccCompilation`
 
-IR snapshots, pass-report snapshots, benchmark artifacts, and a complete on-disk compiler artifact bundle are later runtime/artifact-phase work.
+In-memory pass-report snapshots are implemented through compilation configuration, but serialized IR snapshots, benchmark artifacts, and a complete on-disk compiler artifact bundle are later runtime/artifact-phase work.
 
 ## Artifact Layout
 

@@ -29,13 +29,13 @@ The project is building toward a predictable, user-controllable GPU compiler. It
 
 ### Optimization and control
 
-- Deterministic pass manager
-- Pass contracts and post-pass validation
+- Deterministic pass manager with explicit pass dependencies
+- Pass contracts, declared report outcomes, and post-pass validation
 - Canonicalization
 - Conservative algebraic simplification
 - Dead-code elimination
 - Structured pass reports with optional IR snapshots and deterministic structural diffs
-- User directive resolution and conflict diagnostics
+- User directive resolution and conflict diagnostics with source provenance
 - Conservative fusion analysis for linear elementwise chains
 - Fusion of simple pointwise matmul epilogues, including broadcast operands such as bias vectors
 - Explicit fusion-region metadata

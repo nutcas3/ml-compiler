@@ -427,7 +427,7 @@ Initial implementation status:
 7. CUDA artifact manifests are deterministic machine-readable JSON.
 8. Validation detects malformed operand references and invalid shape relations.
 
-Not yet complete against the broader design: full IR serialization, pass snapshots, transformation-history provenance, independent grid/block IR entities, shared-memory allocation details, synchronization-point modeling, external operations, richer dtypes, and affine symbolic dimensions.
+Not yet complete against the broader design: full IR serialization, artifact serialization of pass snapshots, transformation-history provenance, independent grid/block IR entities, shared-memory allocation details, synchronization-point modeling, external operations, richer dtypes, and affine symbolic dimensions.
 
 ## Open Questions
 

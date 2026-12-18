@@ -231,7 +231,7 @@ The scheduler should not silently change user-specified tiling. If a tile is imp
 
 ## Diagnostics
 
-Diagnostics should be structured, stable, and user-centered.
+Diagnostics should be structured, stable, and user-centered. Implemented frontend, pass, and CUDA-lowering diagnostics carry a severity, stable code, message, optional node ID, and source provenance when the affected node has provenance. Shape, dtype, directive, and remediation information is included in diagnostic messages where applicable; separate structured remediation objects remain future work.
 
 A diagnostic should include:
 
@@ -304,9 +304,14 @@ Initial implementation status:
 
 Not yet complete against the broader design: pass timing metrics, pass-specific configuration, artifact serialization for snapshots, richer hardware resource modeling, reduction epilogue fusion, and broadcast-aware tree fusion.
 
+## Resolved Initial Choices
+
+- Pass reports live in a separate report object with stable node references rather than inline IR side tables.
+- Canonicalization and algebraic simplification are separate passes with explicit ordering.
+- Fusion analysis constructs explicit regions and post-pass validation checks their structure.
+- Resource-limit failures are hard errors when user constraints cannot be satisfied. Conservative fallback remains allowed only when no user constraint requires the impossible choice and the fallback is deterministic and reported.
+
 ## Open Questions
 
-- Should pass reports be stored inline in IR side tables or in a separate report object? Initial recommendation: separate report object with stable node references.
-- Should canonicalization and algebraic simplification be one pass or separate passes? Initial recommendation: separate passes with explicit ordering.
-- Should fusion analysis construct regions directly or only annotate candidate groups? Initial recommendation: construct explicit candidate regions, then validate them.
-- Should resource-limit failures be warnings or hard errors? Initial recommendation: hard errors when user constraints cannot be satisfied; otherwise fallback may be allowed if deterministic and reported.
+- Should pass timing be recorded in deterministic transformation reports, or in a separate explicitly nondeterministic observability side channel?
+- Which hardware resource limits should be target-independent schedule constraints versus backend-specific lowering constraints?
