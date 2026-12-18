@@ -26,6 +26,8 @@ impl CudaConfig {
     }
 
     /// Returns the recorded external compiler optimization flag.
+    ///
+    /// Valid values are exactly `-O0`, `-O1`, `-O2`, and `-O3`.
     #[must_use]
     pub fn optimization_level(&self) -> &str {
         &self.optimization_level
@@ -57,6 +59,9 @@ impl CudaConfig {
     }
 
     /// Returns a configuration using the supplied optimization flag.
+    ///
+    /// CUDA lowering rejects values other than `-O0`, `-O1`, `-O2`, and `-O3`
+    /// so numerically significant compiler flags cannot be hidden in this setting.
     #[must_use]
     pub fn with_optimization_level(mut self, optimization_level: impl Into<String>) -> Self {
         self.optimization_level = optimization_level.into();
