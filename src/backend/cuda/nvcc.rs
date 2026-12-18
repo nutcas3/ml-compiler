@@ -142,7 +142,9 @@ impl NvccCompilation {
 /// # Errors
 ///
 /// Returns [`CudaError`] if the output directory or source cannot be written,
-/// `nvcc` cannot be started, or `nvcc` exits unsuccessfully.
+/// `nvcc` cannot be started, or `nvcc` exits unsuccessfully. A stale file at
+/// the requested binary path is removed before invocation so failed compilation
+/// cannot leave it looking like a fresh artifact.
 pub fn compile_cuda_with_nvcc(
     artifact: &CudaArtifact,
     options: &NvccOptions,
@@ -168,6 +170,18 @@ pub fn compile_cuda_with_nvcc(
             &error,
         )
     })?;
+    match fs::remove_file(&output_path) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => {
+            return Err(io_diagnostic(
+                "nvcc_output_unavailable",
+                "remove a stale compiled artifact",
+                &output_path,
+                &error,
+            ));
+        }
+    }
 
     let arguments = nvcc_arguments(artifact, options, &source_path, &output_path);
     let command_display = std::iter::once(options.nvcc_path().to_string_lossy().into_owned())

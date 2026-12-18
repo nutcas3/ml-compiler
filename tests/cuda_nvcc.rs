@@ -212,3 +212,25 @@ fn missing_nvcc_is_a_structured_diagnostic() {
             .any(|diagnostic| diagnostic.code == "nvcc_unavailable")
     );
 }
+
+#[test]
+fn failed_nvcc_compilation_cannot_leave_a_stale_binary() {
+    let temporary = TemporaryDirectory::new();
+    let fake_nvcc = write_fake_nvcc(temporary.path(), "#!/bin/sh\nexit 7\n");
+    let artifact = artifact();
+    let options = NvccOptions::new().with_nvcc_path(&fake_nvcc);
+    let artifact_root = temporary.path().join("out");
+    let stale_output = artifact_root.join("cuda").join("kernels.cubin");
+    fs::create_dir_all(stale_output.parent().unwrap()).unwrap();
+    fs::write(&stale_output, b"stale cubin").unwrap();
+
+    let error = compile_cuda_with_nvcc(&artifact, &options, &artifact_root).unwrap_err();
+
+    assert!(
+        error
+            .diagnostics()
+            .iter()
+            .any(|diagnostic| diagnostic.code == "nvcc_compile_failed")
+    );
+    assert!(!stale_output.exists());
+}
