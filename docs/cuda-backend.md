@@ -24,7 +24,7 @@ Implemented output from source generation:
 
 - CUDA-specific kernel IR in dependency launch order
 - deterministic CUDA C++ source text
-- deterministic machine-readable manifest text
+- deterministic machine-readable manifest text, including static graph input/output tensor bindings
 - structured `CudaError` diagnostics for unsupported programs
 
 Implemented output from optional external compilation:
@@ -54,6 +54,8 @@ target/mlc-artifacts/
   benchmarks/
     candidate-results.json
 ```
+
+The manifest records static graph input and output names, node IDs, dtypes, and shapes in addition to kernel launch geometry. A future runtime can therefore bind host inputs and identify user-visible outputs unambiguously, including outputs that alias graph inputs and require no compute kernel.
 
 The current implementation does not write that complete bundle automatically. `generate_cuda` returns source and manifest text in memory. `compile_cuda_with_nvcc` treats its output argument as an artifact root and writes only the CUDA source plus requested binary beneath `<artifact-root>/cuda/`. Callers can persist the returned manifest as `<artifact-root>/manifest.json` if they want the layout above. Manifest paths are artifact-relative so source, binary artifacts, compiler decisions, and future benchmark measurements can be connected unambiguously.
 

@@ -74,6 +74,7 @@ canonicalization
   - target architecture
   - optimization and fast-math flags
   - `nvcc` commands
+  - static graph input/output names, node IDs, dtypes, and shapes
   - kernel kinds, nodes, inputs, outputs, launch geometry, and resource usage
 - Optional shell-free external `nvcc` compilation to cubin or PTX
 - Explicitly allowlisted host optimization levels (`-O0` through `-O3`) so numerically significant flags cannot be hidden in configuration
