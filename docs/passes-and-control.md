@@ -61,7 +61,9 @@ Every pass should define:
 - whether it can modify numerics
 - whether it observes user directives
 - whether it is required or optional
-- what report entries it can emit
+- what transformation-decision outcomes it can emit
+
+The implemented pass manager rejects report outcomes not declared in the emitting pass's contract.
 
 Passes should distinguish between:
 

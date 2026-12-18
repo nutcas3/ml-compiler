@@ -2,7 +2,7 @@ use super::builder::{build_schedule, report_schedule};
 use super::ordering::order_schedules_topologically;
 
 use crate::ir::{CompilerIr, Diagnostic, Op, ScheduleId, ScheduleTarget};
-use crate::passes::{IrLayer, Pass, PassContract, PassReport};
+use crate::passes::{DecisionOutcome, IrLayer, Pass, PassContract, PassReport};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Derives initial loop, tiling, and memory-placement metadata for executable operations.
@@ -29,6 +29,10 @@ impl Pass for ScheduleAnalysis {
             modifies_numerics: false,
             observes_user_directives: true,
             required: true,
+            report_outcomes: &[
+                DecisionOutcome::AppliedUserRequired,
+                DecisionOutcome::AppliedLegalProfitable,
+            ],
         }
     }
 

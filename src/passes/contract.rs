@@ -1,3 +1,5 @@
+use crate::passes::DecisionOutcome;
+
 /// IR layer consumed or produced by a compiler pass.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IrLayer {
@@ -31,4 +33,6 @@ pub struct PassContract {
     pub observes_user_directives: bool,
     /// Whether the pass is required for correctness of the pipeline.
     pub required: bool,
+    /// Decision outcomes this pass is permitted to report.
+    pub report_outcomes: &'static [DecisionOutcome],
 }

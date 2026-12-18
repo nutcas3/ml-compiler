@@ -4,7 +4,7 @@ use super::decisions::report_rejected_elementwise_edges;
 use super::required::create_required_regions;
 
 use crate::ir::{CompilerIr, Diagnostic, FusionRegion, NodeId};
-use crate::passes::{IrLayer, Pass, PassContract, PassReport};
+use crate::passes::{DecisionOutcome, IrLayer, Pass, PassContract, PassReport};
 use std::collections::BTreeMap;
 
 /// Analyzes simple elementwise producer-consumer chains and records fusion regions.
@@ -30,6 +30,13 @@ impl Pass for FusionAnalysis {
             modifies_numerics: false,
             observes_user_directives: true,
             required: true,
+            report_outcomes: &[
+                DecisionOutcome::AppliedUserRequired,
+                DecisionOutcome::AppliedLegalProfitable,
+                DecisionOutcome::RejectedUserForbidden,
+                DecisionOutcome::RejectedIllegal,
+                DecisionOutcome::RejectedUnprofitable,
+            ],
         }
     }
 

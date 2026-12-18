@@ -25,6 +25,33 @@ fn validate_pass_dependencies(passes: &[Box<dyn Pass>]) {
     }
 }
 
+fn validate_report_outcomes(
+    contract: PassContract,
+    report: &PassReport,
+) -> Result<(), ValidationError> {
+    let diagnostics = report
+        .decisions()
+        .iter()
+        .filter(|decision| !contract.report_outcomes.contains(&decision.outcome()))
+        .map(|decision| {
+            Diagnostic::error(
+                "invalid_pass_report",
+                format!(
+                    "pass '{}' reported undeclared decision outcome {}",
+                    contract.name,
+                    decision.outcome()
+                ),
+                decision.nodes().first().copied(),
+            )
+        })
+        .collect::<Vec<_>>();
+    if diagnostics.is_empty() {
+        Ok(())
+    } else {
+        Err(ValidationError::new(diagnostics))
+    }
+}
+
 pub(crate) trait Pass {
     fn contract(&self) -> PassContract;
     fn run(&self, ir: &mut CompilerIr, report: &mut PassReport) -> Result<(), Vec<Diagnostic>>;
@@ -72,6 +99,7 @@ impl PassManager {
             let mut report = PassReport::new(contract, ir.nodes.len());
             let snapshot_before = self.capture_ir_snapshots.then(|| ir.clone());
             pass.run(ir, &mut report).map_err(ValidationError::new)?;
+            validate_report_outcomes(contract, &report)?;
 
             if self.validate_after_passes {
                 let diagnostics = validate_compiler_ir(
@@ -124,6 +152,7 @@ mod tests {
                 modifies_numerics: false,
                 observes_user_directives: false,
                 required: false,
+                report_outcomes: &[DecisionOutcome::Deferred],
             }
         }
 
@@ -136,6 +165,40 @@ mod tests {
                 DecisionOutcome::Deferred,
                 self.name,
                 "test pass execution",
+                Vec::new(),
+            ));
+            Ok(())
+        }
+    }
+
+    struct UndeclaredOutcomePass;
+
+    impl Pass for UndeclaredOutcomePass {
+        fn contract(&self) -> PassContract {
+            PassContract {
+                name: "undeclared-outcome",
+                input_layer: IrLayer::HighLevelTensor,
+                output_layer: IrLayer::HighLevelTensor,
+                dependencies: &[],
+                required_invariants: &[],
+                guaranteed_invariants: &[],
+                modifies_semantics: false,
+                modifies_numerics: false,
+                observes_user_directives: false,
+                required: false,
+                report_outcomes: &[],
+            }
+        }
+
+        fn run(
+            &self,
+            _ir: &mut CompilerIr,
+            report: &mut PassReport,
+        ) -> Result<(), Vec<Diagnostic>> {
+            report.push_decision(TransformationDecision::new(
+                DecisionOutcome::Deferred,
+                "undeclared-outcome",
+                "exercise contract validation",
                 Vec::new(),
             ));
             Ok(())
@@ -184,6 +247,19 @@ mod tests {
             vec![Box::new(ExamplePass { name: "dependent" })],
             true,
             false,
+        );
+    }
+
+    #[test]
+    fn undeclared_report_outcomes_are_compiler_diagnostics() {
+        let manager = PassManager::new(vec![Box::new(UndeclaredOutcomePass)], true, false);
+        let mut ir = valid_ir();
+        let error = manager.run(&mut ir).unwrap_err();
+        assert!(
+            error
+                .diagnostics()
+                .iter()
+                .any(|diagnostic| diagnostic.code == "invalid_pass_report")
         );
     }
 }

@@ -28,6 +28,7 @@ impl Pass for DeadCodeElimination {
             modifies_numerics: false,
             observes_user_directives: true,
             required: true,
+            report_outcomes: &[DecisionOutcome::AppliedLegalProfitable],
         }
     }
 
