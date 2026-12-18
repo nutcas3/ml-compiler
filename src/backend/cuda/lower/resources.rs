@@ -21,7 +21,10 @@ pub(super) fn validate_launch_bounds(
             (elements.div_ceil(block_threads), 1)
         }
         CudaKernelKind::Matmul => {
-            if schedule.tile_sizes().len() != 2 || output_shape.len() != 2 {
+            if schedule.tile_sizes().len() != 2
+                || output_shape.len() != 2
+                || schedule.tile_sizes().contains(&0)
+            {
                 return;
             }
             (
@@ -60,8 +63,16 @@ pub(super) fn matmul_block_threads(
         ));
         return 0;
     }
+    if schedule.tile_sizes().contains(&0) {
+        diagnostics.push(Diagnostic::error(
+            "invalid_cuda_schedule",
+            "matmul tile dimensions must be greater than zero",
+            Some(output),
+        ));
+        return 0;
+    }
     let threads = schedule.tile_sizes()[0].saturating_mul(schedule.tile_sizes()[1]);
-    if threads == 0 || threads > config.max_block_threads() {
+    if threads > config.max_block_threads() {
         diagnostics.push(Diagnostic::error(
             "cuda_resource_limit",
             format!(
@@ -73,4 +84,54 @@ pub(super) fn matmul_block_threads(
         return 0;
     }
     threads
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::backend::cuda::CudaConfig;
+    use crate::ir::{
+        BoundaryHandling, MemorySpace, NodeId, ScheduleId, ScheduleTarget, Synchronization,
+    };
+    use std::collections::BTreeMap;
+
+    fn schedule_with_tiles(tile_sizes: Vec<usize>) -> Schedule {
+        Schedule::new(
+            ScheduleId::new(0),
+            ScheduleTarget::Node(NodeId::new(1)),
+            vec![NodeId::new(1)],
+            tile_sizes,
+            vec![0, 1],
+            Vec::new(),
+            BTreeMap::<NodeId, MemorySpace>::new(),
+            Synchronization::None,
+            0,
+            0,
+            BoundaryHandling::Predicated,
+            false,
+        )
+    }
+
+    #[test]
+    fn zero_matmul_tiles_are_invalid_schedule_diagnostics_not_panics() {
+        let schedule = schedule_with_tiles(vec![0, 16]);
+        let output = NodeId::new(1);
+        let mut diagnostics = Vec::new();
+        let threads = matmul_block_threads(&schedule, &CudaConfig::new(), output, &mut diagnostics);
+        assert_eq!(threads, 0);
+        assert!(
+            diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == "invalid_cuda_schedule")
+        );
+
+        validate_launch_bounds(
+            CudaKernelKind::Matmul,
+            &[32, 32],
+            &schedule,
+            0,
+            output,
+            &mut diagnostics,
+        );
+    }
 }
