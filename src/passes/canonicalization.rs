@@ -13,6 +13,7 @@ impl Pass for Canonicalization {
             name: "canonicalization",
             input_layer: IrLayer::HighLevelTensor,
             output_layer: IrLayer::HighLevelTensor,
+            dependencies: &[],
             required_invariants: &["valid high-level tensor IR"],
             guaranteed_invariants: &[
                 "valid high-level tensor IR",

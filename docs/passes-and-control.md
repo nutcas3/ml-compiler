@@ -20,12 +20,13 @@ The implemented pass manager provides:
 
 1. deterministic pass ordering
 2. explicit pass contracts
-3. optional validation after every pass
-4. structured transformation reports
-5. stable diagnostics ordering
-6. deterministic node-count and validation metadata in reports
+3. explicit pass dependencies checked by the pass manager
+4. optional validation after every pass
+5. structured transformation reports
+6. stable diagnostics ordering
+7. deterministic node-count and validation metadata in reports
 
-The broader design also requires explicit pass dependencies, pass-specific configuration, IR snapshots, and timing/size metrics. Those observability features are not implemented yet.
+The broader design also requires pass-specific configuration, IR snapshots, and timing metrics. Those observability features are not implemented yet.
 
 The pass manager should not silently catch and ignore pass failures. A pass failure is a compiler error unless the pass contract explicitly says otherwise.
 
@@ -296,7 +297,7 @@ Initial implementation status:
 6. Contradictory directives produce diagnostics.
 7. Identical input and configuration produce identical pass reports and output IR.
 
-Not yet complete against the broader design: configurable IR snapshots and diffs, pass timing metrics, explicit pass-dependency scheduling, richer hardware resource modeling, reduction epilogue fusion, and broadcast-aware tree fusion.
+Not yet complete against the broader design: configurable IR snapshots and diffs, pass timing metrics, pass-specific configuration, richer hardware resource modeling, reduction epilogue fusion, and broadcast-aware tree fusion.
 
 ## Open Questions
 

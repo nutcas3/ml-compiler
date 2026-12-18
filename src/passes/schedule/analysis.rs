@@ -14,6 +14,7 @@ impl Pass for ScheduleAnalysis {
             name: "schedule-analysis",
             input_layer: IrLayer::HighLevelTensor,
             output_layer: IrLayer::Schedule,
+            dependencies: &["fusion-analysis"],
             required_invariants: &[
                 "valid high-level tensor IR",
                 "fusion regions are explicit and disjoint",

@@ -18,6 +18,7 @@ impl Pass for DeadCodeElimination {
             name: "dead-code-elimination",
             input_layer: IrLayer::HighLevelTensor,
             output_layer: IrLayer::HighLevelTensor,
+            dependencies: &["directive-resolution"],
             required_invariants: &["valid high-level tensor IR"],
             guaranteed_invariants: &[
                 "valid high-level tensor IR",

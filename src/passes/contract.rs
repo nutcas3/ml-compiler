@@ -17,6 +17,8 @@ pub struct PassContract {
     pub input_layer: IrLayer,
     /// IR layer produced as output.
     pub output_layer: IrLayer,
+    /// Stable names of passes that must execute before this pass.
+    pub dependencies: &'static [&'static str],
     /// Invariants required before execution.
     pub required_invariants: &'static [&'static str],
     /// Invariants guaranteed after successful execution.

@@ -13,6 +13,7 @@ impl Pass for AlgebraicSimplification {
             name: "algebraic-simplification",
             input_layer: IrLayer::HighLevelTensor,
             output_layer: IrLayer::HighLevelTensor,
+            dependencies: &["canonicalization"],
             required_invariants: &["valid canonical high-level tensor IR"],
             guaranteed_invariants: &[
                 "valid high-level tensor IR",

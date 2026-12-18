@@ -86,7 +86,7 @@ Represent and interpret a small dense neural-network-style computation graph in 
 
 ## Phase 2 — Deterministic Optimization and Scheduling
 
-**Status: initial implementation complete.** The compiler now has deterministic pass ordering, pass contracts, validation hooks, structured reports, canonicalization, conservative simplification, dead-code elimination, directive resolution, conservative elementwise and simple matmul-epilogue fusion regions, and initial schedule metadata. Fusion remains intentionally conservative, and hardware resource modeling is minimal.
+**Status: initial implementation complete.** The compiler now has deterministic pass ordering, pass contracts and dependency checking, validation hooks, structured reports, canonicalization, conservative simplification, dead-code elimination, directive resolution, conservative elementwise and simple matmul-epilogue fusion regions, and initial schedule metadata. Fusion remains intentionally conservative, and hardware resource modeling is minimal.
 
 ### Goal
 

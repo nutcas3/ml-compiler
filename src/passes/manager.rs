@@ -5,6 +5,26 @@ use crate::passes::{
     fusion::FusionAnalysis, schedule::ScheduleAnalysis, validate_compiler_ir,
 };
 
+fn validate_pass_dependencies(passes: &[Box<dyn Pass>]) {
+    let mut earlier = std::collections::BTreeSet::new();
+    for pass in passes {
+        let contract = pass.contract();
+        for dependency in contract.dependencies {
+            assert!(
+                earlier.contains(dependency),
+                "pass '{}' depends on missing or later pass '{}'",
+                contract.name,
+                dependency
+            );
+        }
+        assert!(
+            earlier.insert(contract.name),
+            "duplicate pass name '{}'",
+            contract.name
+        );
+    }
+}
+
 pub(crate) trait Pass {
     fn contract(&self) -> PassContract;
     fn run(&self, ir: &mut CompilerIr, report: &mut PassReport) -> Result<(), Vec<Diagnostic>>;
@@ -17,6 +37,7 @@ pub(crate) struct PassManager {
 
 impl PassManager {
     pub(crate) fn new(passes: Vec<Box<dyn Pass>>, validate_after_passes: bool) -> Self {
+        validate_pass_dependencies(&passes);
         Self {
             passes,
             validate_after_passes,
@@ -78,6 +99,11 @@ mod tests {
                 name: self.name,
                 input_layer: IrLayer::HighLevelTensor,
                 output_layer: IrLayer::HighLevelTensor,
+                dependencies: match self.name {
+                    "second" => &["first"],
+                    "dependent" => &["missing"],
+                    _ => &[],
+                },
                 required_invariants: &[],
                 guaranteed_invariants: &[],
                 modifies_semantics: false,
@@ -134,5 +160,11 @@ mod tests {
         assert_eq!(reports[0].contract().name, "first");
         assert_eq!(reports[1].contract().name, "second");
         assert!(reports.iter().all(|report| report.validated()));
+    }
+
+    #[test]
+    #[should_panic(expected = "depends on missing or later pass")]
+    fn missing_pass_dependencies_are_rejected() {
+        let _ = PassManager::new(vec![Box::new(ExamplePass { name: "dependent" })], true);
     }
 }

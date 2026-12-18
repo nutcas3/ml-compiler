@@ -13,6 +13,7 @@ impl Pass for DirectiveResolution {
             name: "directive-resolution",
             input_layer: IrLayer::HighLevelTensor,
             output_layer: IrLayer::HighLevelTensor,
+            dependencies: &["canonicalization", "algebraic-simplification"],
             required_invariants: &["valid canonical high-level tensor IR"],
             guaranteed_invariants: &[
                 "duplicate directives are normalized deterministically",

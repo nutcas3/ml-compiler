@@ -16,6 +16,7 @@ impl Pass for FusionAnalysis {
             name: "fusion-analysis",
             input_layer: IrLayer::HighLevelTensor,
             output_layer: IrLayer::HighLevelTensor,
+            dependencies: &["dead-code-elimination", "directive-resolution"],
             required_invariants: &[
                 "valid canonical high-level tensor IR",
                 "directives have been resolved",
