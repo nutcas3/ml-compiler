@@ -2,7 +2,7 @@
 
 This roadmap sequences the compiler from architecture documentation to a small correctness-first implementation and then to CUDA execution, benchmarking, and optional agentic optimization.
 
-**Phase 0: architecture only**, **Phase 1: minimal compiler core**, and an initial **Phase 2: deterministic optimization and scheduling** implementation are complete. The next planned phase is **Phase 3: CUDA C++ code generation**.
+**Phase 0: architecture only**, **Phase 1: minimal compiler core**, **Phase 2: deterministic optimization and scheduling**, and an initial **Phase 3: CUDA C++ code generation** implementation are complete. The next planned phase is **Phase 4: runtime execution and benchmarking**.
 
 ## Phase 0 — Architecture Only
 
@@ -86,7 +86,7 @@ Represent and interpret a small dense neural-network-style computation graph in 
 
 ## Phase 2 — Deterministic Optimization and Scheduling
 
-**Status: initial implementation complete.** The compiler now has deterministic pass ordering, pass contracts, validation hooks, structured reports, canonicalization, conservative simplification, dead-code elimination, directive resolution, simple linear elementwise fusion regions, and initial schedule metadata. Fusion remains intentionally conservative, hardware resource validation is minimal, and schedules are metadata rather than executable GPU lowering.
+**Status: initial implementation complete.** The compiler now has deterministic pass ordering, stable node identity across rewrites, pass contracts with dependency and report-outcome checking, validation hooks, structured reports, optional IR snapshots and deterministic diffs, canonicalization, conservative simplification, dead-code elimination, directive resolution with source-provenance diagnostics, conservative elementwise and simple matmul-epilogue fusion regions, and initial schedule metadata. Fusion remains intentionally conservative, and hardware resource modeling is minimal.
 
 ### Goal
 
@@ -119,6 +119,8 @@ Introduce predictable compiler transformations and explicit user control.
 
 ## Phase 3 — CUDA C++ Code Generation
 
+**Status: initial implementation complete.** The backend lowers supported schedules into CUDA kernel IR, emits deterministic CUDA C++ for elementwise, reduction, matmul, and simple matmul-epilogue kernels, records machine-readable manifests with graph input/output tensor bindings, validates important launch/resource boundaries, and exposes optional shell-free `nvcc` compilation. Validation includes static non-zero shapes, the conservative rank-32 lowering limit, launch geometry, conservative kernel-parameter budgets, tile control, memory placement, and explicitly allowlisted `-O0` through `-O3` optimization settings; fast math is possible only through the explicit `fast_math` configuration flag. Explicit tiles are honored for matmul output tiling but rejected for elementwise/reduction lowering until implemented. Source snapshot tests do not require CUDA hardware. Real `nvcc` compilation has not been validated on this development machine because `nvcc` is unavailable; invocation, output handling, fast-math propagation, and failure diagnostics are tested with a fake executable. GPU runtime execution remains Phase 4.
+
 ### Goal
 
 Generate correctness-first CUDA C++ from validated schedule and kernel IR.
@@ -137,13 +139,15 @@ Generate correctness-first CUDA C++ from validated schedule and kernel IR.
 
 ### Acceptance Criteria
 
+Initial implementation status:
+
 1. Generated CUDA source is deterministic.
 2. Generated kernels include boundary checks.
 3. Unsupported operations produce diagnostics rather than malformed CUDA.
-4. Artifact manifests record target architecture and compilation flags.
+4. Artifact manifests record target architecture, compilation flags, launch geometry, and static graph input/output tensor bindings.
 5. Source snapshot tests pass without requiring CUDA hardware.
-6. When `nvcc` is available, generated kernels compile for a selected target architecture.
-7. Numerically significant compile flags are explicit and recorded.
+6. External compilation is implemented for a selected target architecture when `nvcc` is available. Invocation, artifact layout, fast-math propagation, output validation, and failure diagnostics are tested with a fake executable, but real-toolchain compilation remains unvalidated on the current machine because `nvcc` is unavailable.
+7. Numerically significant compile flags are explicit and recorded; optimization levels are restricted to `-O0` through `-O3`, and fast math requires the separate `fast_math` opt-in.
 
 ## Phase 4 — Runtime Execution and Benchmark Harness
 

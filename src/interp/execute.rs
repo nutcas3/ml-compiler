@@ -35,26 +35,22 @@ pub(crate) fn interpret_parts(
     outputs: &[(String, NodeId)],
     inputs: &BTreeMap<String, Value>,
 ) -> Result<Vec<(String, Value)>, InterpretError> {
-    let mut values: Vec<Option<Value>> = vec![None; nodes.len()];
+    let mut values = BTreeMap::<NodeId, Value>::new();
     let mut symbols = BTreeMap::<String, usize>::new();
 
     for node in nodes {
         let value = execute_node(node, &mut values, inputs, &mut symbols)
             .map_err(|message| InterpretError::Runtime(RuntimeError::new(message)))?;
-        values[node.id.index()] = Some(value);
+        values.insert(node.id, value);
     }
 
     let mut result = Vec::with_capacity(outputs.len());
     for (name, id) in outputs {
-        let value = values
-            .get(id.index())
-            .and_then(Option::as_ref)
-            .cloned()
-            .ok_or_else(|| {
-                InterpretError::Runtime(RuntimeError::new(format!(
-                    "output '{name}' was not computed"
-                )))
-            })?;
+        let value = values.get(id).cloned().ok_or_else(|| {
+            InterpretError::Runtime(RuntimeError::new(format!(
+                "output '{name}' was not computed"
+            )))
+        })?;
         result.push((name.clone(), value));
     }
     Ok(result)
@@ -62,7 +58,7 @@ pub(crate) fn interpret_parts(
 
 fn execute_node(
     node: &Node,
-    values: &mut [Option<Value>],
+    values: &mut BTreeMap<NodeId, Value>,
     inputs: &BTreeMap<String, Value>,
     symbols: &mut BTreeMap<String, usize>,
 ) -> Result<Value, String> {
@@ -141,10 +137,9 @@ fn execute_node(
     }
 }
 
-fn take_operand(values: &mut [Option<Value>], id: NodeId) -> Result<Value, String> {
+fn take_operand(values: &mut BTreeMap<NodeId, Value>, id: NodeId) -> Result<Value, String> {
     values
-        .get(id.index())
-        .and_then(Option::as_ref)
+        .get(&id)
         .cloned()
         .ok_or_else(|| format!("operand {id} was not computed"))
 }

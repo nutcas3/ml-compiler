@@ -2,7 +2,7 @@
 
 This document defines the architecture for a predictable, user-controllable machine-learning compiler written in Rust. The first backend target is CUDA C++. The design favors explicit control, deterministic compilation, transparent optimization decisions, and verifiable correctness over opaque heuristic-driven performance.
 
-This document is the overall architecture reference. The initial compiler core, deterministic passes, fusion metadata, and schedule metadata are implemented; CUDA lowering and runtime execution remain future work.
+This document is the overall architecture reference. The initial compiler core, deterministic passes, fusion metadata, schedule metadata, CUDA kernel lowering, deterministic CUDA source generation, artifact manifests, and optional external `nvcc` compilation are implemented. GPU runtime execution remains future work.
 
 ## Goals
 
@@ -43,7 +43,7 @@ Rust embedded DSL
   -> optional runtime loading, execution, benchmarking
 ```
 
-The first implementation phase stops at CPU-interpreted high-level IR. CUDA codegen and runtime execution are later milestones defined in [the roadmap](docs/roadmap.md).
+The current implementation covers CPU-interpreted high-level IR through deterministic CUDA C++ source generation. Runtime execution and benchmarking are later milestones defined in [the roadmap](docs/roadmap.md).
 
 ## Conceptual Components
 
@@ -54,9 +54,9 @@ The frontend is a Rust-native embedded DSL for constructing computation graphs. 
 Illustrative example only:
 
 ```rust
-let x = graph.input::<f32>("x", [batch, hidden]);
-let w = graph.input::<f32>("w", [hidden, hidden]);
-let y = x.matmul(w).relu();
+let x = graph.input::<f32, _>("x", [batch, hidden]);
+let w = graph.input::<f32, _>("w", [hidden, hidden]);
+let y = x.matmul(&w).relu();
 ```
 
 The frontend is responsible for constructing IR nodes, attaching source provenance, and carrying explicit user directives into the compiler. Detailed API choices are documented in [Frontend DSL](docs/frontend-dsl.md).

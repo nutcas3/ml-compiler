@@ -113,6 +113,10 @@ impl Schedule {
         }
     }
 
+    pub(crate) fn renumber(&mut self, id: ScheduleId) {
+        self.id = id;
+    }
+
     /// Returns the stable schedule identifier.
     #[must_use]
     pub fn id(&self) -> ScheduleId {

@@ -1,4 +1,4 @@
-use ml_compiler::{CompileConfig, Graph, Value, compile};
+use ml_compiler::{CompileConfig, Graph, IrChange, Value, compile};
 use std::collections::BTreeMap;
 
 #[test]
@@ -56,4 +56,65 @@ fn compilation_is_deterministic_for_identical_input_and_config() {
 fn post_pass_validation_can_be_configured() {
     let config = CompileConfig::new().with_validation_after_passes(false);
     assert!(!config.validate_after_passes());
+}
+
+#[test]
+fn ir_snapshots_and_diffs_are_optional_and_structural() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [2]);
+    let y = x.reshape([2]);
+    graph.output("y", &y);
+
+    let without_snapshots = compile(&graph, &CompileConfig::new()).unwrap();
+    assert!(without_snapshots.reports()[0].snapshot_before().is_none());
+    assert!(without_snapshots.reports()[0].diff().is_none());
+
+    let config = CompileConfig::new().with_ir_snapshots(true);
+    let compilation = compile(&graph, &config).unwrap();
+    let report = &compilation.reports()[0];
+    assert_eq!(report.snapshot_before().unwrap().nodes().len(), 2);
+    assert_eq!(report.snapshot_after().unwrap().nodes().len(), 1);
+    let changes = report.diff().unwrap().changes();
+    assert!(changes.contains(&IrChange::NodeRemoved(y.id())));
+    assert!(changes.contains(&IrChange::OutputModified("y".to_string())));
+}
+
+#[test]
+fn fusion_and_schedule_diffs_record_metadata_changes() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [2]);
+    let y = x.relu().exp();
+    graph.output("y", &y);
+
+    let config = CompileConfig::new().with_ir_snapshots(true);
+    let compilation = compile(&graph, &config).unwrap();
+    let fusion = compilation
+        .reports()
+        .iter()
+        .find(|report| report.contract().name == "fusion-analysis")
+        .unwrap();
+    assert!(
+        fusion
+            .diff()
+            .unwrap()
+            .changes()
+            .iter()
+            .any(|change| { matches!(change, IrChange::FusionRegionAdded(_)) })
+    );
+    let schedule = compilation
+        .reports()
+        .iter()
+        .find(|report| report.contract().name == "schedule-analysis")
+        .unwrap();
+    assert!(
+        schedule
+            .diff()
+            .unwrap()
+            .changes()
+            .iter()
+            .any(|change| { matches!(change, IrChange::ScheduleAdded(_)) })
+    );
+
+    let repeat = compile(&graph, &config).unwrap();
+    assert_eq!(compilation, repeat);
 }

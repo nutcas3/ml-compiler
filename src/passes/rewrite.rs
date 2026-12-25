@@ -5,13 +5,14 @@ use std::collections::BTreeMap;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct RewriteResult {
     pub(crate) removed_nodes: Vec<NodeId>,
+    pub(crate) directive_preserved_nodes: Vec<NodeId>,
 }
 
-/// Rebuilds the IR densely while bypassing removable nodes.
+/// Rebuilds the IR while bypassing removable nodes and preserving surviving IDs.
 ///
 /// The callback receives the node, an operation whose operands have already been
-/// remapped to dense IDs, and all nodes emitted so far. Nodes carrying user
-/// directives are never considered for bypassing.
+/// remapped around bypassed producers, and all nodes emitted so far. Nodes
+/// carrying user directives are never considered for bypassing.
 pub(crate) fn rewrite_bypassing_nodes(
     ir: &mut CompilerIr,
     mut bypass: impl FnMut(&Node, &Op, &[Node]) -> Option<NodeId>,
@@ -23,16 +24,17 @@ pub(crate) fn rewrite_bypassing_nodes(
     let mut nodes = Vec::new();
     let mut id_map = BTreeMap::new();
     let mut removed_nodes = Vec::new();
+    let mut directive_preserved_nodes = Vec::new();
 
     for node in old_nodes {
         let mut op = node.op.clone();
         op.map_operands(|operand| *id_map.get(&operand).unwrap_or(&operand));
 
-        let bypass_target = if old_directives.contains_key(&node.id) {
-            None
-        } else {
-            bypass(&node, &op, &nodes)
-        };
+        let mut bypass_target = bypass(&node, &op, &nodes);
+        if old_directives.contains_key(&node.id) && bypass_target.is_some() {
+            directive_preserved_nodes.push(node.id);
+            bypass_target = None;
+        }
 
         if let Some(target) = bypass_target {
             id_map.insert(node.id, target);
@@ -40,14 +42,13 @@ pub(crate) fn rewrite_bypassing_nodes(
             continue;
         }
 
-        let new_id = NodeId::new(nodes.len());
         nodes.push(Node {
-            id: new_id,
+            id: node.id,
             op,
             ty: node.ty,
             provenance: node.provenance,
         });
-        id_map.insert(node.id, new_id);
+        id_map.insert(node.id, node.id);
     }
 
     let outputs = old_outputs
@@ -65,10 +66,13 @@ pub(crate) fn rewrite_bypassing_nodes(
     ir.fusion_regions.clear();
     ir.schedules.clear();
 
-    RewriteResult { removed_nodes }
+    RewriteResult {
+        removed_nodes,
+        directive_preserved_nodes,
+    }
 }
 
-/// Rebuilds the IR densely while keeping only the supplied node set.
+/// Rebuilds the IR while keeping only the supplied node set and preserving IDs.
 ///
 /// Callers must include every dependency of every kept node and every output in
 /// the keep set. Malformed references outside the set are left unchanged so
@@ -93,14 +97,13 @@ pub(crate) fn compact_nodes(
 
         let mut op = node.op.clone();
         op.map_operands(|operand| *id_map.get(&operand).unwrap_or(&operand));
-        let new_id = NodeId::new(nodes.len());
         nodes.push(Node {
-            id: new_id,
+            id: node.id,
             op,
             ty: node.ty,
             provenance: node.provenance,
         });
-        id_map.insert(node.id, new_id);
+        id_map.insert(node.id, node.id);
     }
 
     ir.outputs = old_outputs
@@ -115,5 +118,8 @@ pub(crate) fn compact_nodes(
     ir.fusion_regions.clear();
     ir.schedules.clear();
 
-    RewriteResult { removed_nodes }
+    RewriteResult {
+        removed_nodes,
+        directive_preserved_nodes: Vec::new(),
+    }
 }

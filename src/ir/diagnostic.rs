@@ -1,4 +1,4 @@
-use crate::ir::NodeId;
+use crate::ir::{Node, NodeId, Provenance};
 use std::fmt;
 
 /// Severity level for a compiler diagnostic.
@@ -21,6 +21,8 @@ pub struct Diagnostic {
     pub message: String,
     /// Node associated with the diagnostic, when applicable.
     pub node: Option<NodeId>,
+    /// DSL source provenance associated with the node, when available.
+    pub provenance: Option<Provenance>,
 }
 
 impl Diagnostic {
@@ -31,8 +33,24 @@ impl Diagnostic {
             code,
             message: message.into(),
             node,
+            provenance: None,
         }
     }
+}
+
+pub(crate) fn attach_provenance(nodes: &[Node], diagnostics: Vec<Diagnostic>) -> Vec<Diagnostic> {
+    diagnostics
+        .into_iter()
+        .map(|mut diagnostic| {
+            if diagnostic.provenance.is_none() {
+                diagnostic.provenance = diagnostic
+                    .node
+                    .and_then(|id| nodes.iter().find(|node| node.id == id))
+                    .and_then(|node| node.provenance.clone());
+            }
+            diagnostic
+        })
+        .collect()
 }
 
 impl fmt::Display for Severity {
@@ -47,11 +65,18 @@ impl fmt::Display for Severity {
 impl fmt::Display for Diagnostic {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.node {
-            Some(node) => write!(
-                f,
-                "{} {} at {}: {}",
-                self.severity, self.code, node, self.message
-            ),
+            Some(node) => match &self.provenance {
+                Some(provenance) => write!(
+                    f,
+                    "{} {} at {} ({provenance}): {}",
+                    self.severity, self.code, node, self.message
+                ),
+                None => write!(
+                    f,
+                    "{} {} at {}: {}",
+                    self.severity, self.code, node, self.message
+                ),
+            },
             None => write!(f, "{} {}: {}", self.severity, self.code, self.message),
         }
     }

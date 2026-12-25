@@ -2,7 +2,7 @@
 
 This document defines the compiler's pass architecture and user-control model. The central goal is to make optimization decisions deterministic, inspectable, and overrideable.
 
-This document is architectural, but its initial pass-manager, directive, fusion-analysis, and scheduling-metadata portions are now implemented. IR snapshots, timing metrics, hardware resource modeling, and backend lowering remain design work.
+This document is architectural, but its initial pass-manager, directive, fusion-analysis, scheduling-metadata, and CUDA-lowering portions are now implemented. Timing metrics, advanced hardware resource modeling, reduction epilogue fusion, and broadcast-aware tree fusion remain design work.
 
 ## Problem Statement
 
@@ -16,42 +16,37 @@ Many ML compilers rely on heuristics whose behavior is difficult to predict. Sma
 
 ## Pass Manager Requirements
 
-The pass manager must provide:
+The implemented pass manager provides:
 
 1. deterministic pass ordering
-2. explicit pass dependencies
-3. validation before and after passes
-4. pass-specific configuration
+2. explicit pass contracts
+3. explicit pass dependencies checked by the pass manager
+4. optional validation after every pass
 5. structured transformation reports
-6. IR snapshots when requested
-7. stable diagnostics ordering
-8. timing and size metrics for compiler observability
+6. stable diagnostics ordering
+7. deterministic node-count and validation metadata in reports
+8. optional before/after IR snapshots and deterministic structural diffs
+
+The broader design also requires pass-specific configuration and timing metrics. Those observability features are not implemented yet.
 
 The pass manager should not silently catch and ignore pass failures. A pass failure is a compiler error unless the pass contract explicitly says otherwise.
 
 ## Compilation Pipeline
 
-A proposed initial pipeline is:
+The implemented high-level pass pipeline is:
 
 ```text
-1. frontend lowering verification
-2. shape and dtype inference
-3. high-level IR validation
-4. canonicalization
-5. algebraic simplification
-6. directive resolution
-7. dead-code elimination
-8. fusion analysis
-9. fusion legality validation
-10. scheduling analysis
-11. tiling and memory planning
-12. schedule validation
-13. GPU kernel lowering
-14. kernel validation
-15. CUDA source generation
+canonicalization
+  -> algebraic simplification
+  -> directive resolution
+  -> dead-code elimination
+  -> fusion analysis
+  -> schedule analysis
 ```
 
-The exact pipeline may evolve, but ordering must be explicit and stable.
+Frontend validation runs before this pipeline. CUDA kernel lowering, kernel validation, and CUDA source generation run after it through the backend API rather than as passes in the current `PassManager`. Fusion legality is evaluated inside fusion analysis, while tiling and memory metadata are constructed inside schedule analysis.
+
+A future backend pipeline may split fusion legality, tiling, memory planning, schedule validation, kernel lowering, and kernel validation into separate passes if that improves inspectability. Ordering must remain explicit and stable.
 
 ## Pass Contract
 
@@ -66,7 +61,9 @@ Every pass should define:
 - whether it can modify numerics
 - whether it observes user directives
 - whether it is required or optional
-- what report entries it can emit
+- what transformation-decision outcomes it can emit
+
+The implemented pass manager rejects report outcomes not declared in the emitting pass's contract.
 
 Passes should distinguish between:
 
@@ -145,13 +142,12 @@ The compiler may provide a clear precedence rule for genuinely orthogonal direct
 
 Canonicalization makes later passes simpler by placing IR into a normal form.
 
-Examples:
+Implemented examples:
 
-- flatten nested equivalent reshapes
-- canonicalize transpose/permutation chains
-- sort commutative operation operands only when safe and deterministic
-- eliminate no-op broadcasts or reshapes
+- eliminate no-op broadcasts, reshapes, and transposes when legal
 - normalize reduction axes
+
+Longer-term examples include flattening nested equivalent reshapes, canonicalizing transpose/permutation chains, and sorting commutative operands only when safe and deterministic.
 
 Canonicalization must be conservative around floating-point arithmetic. Reordering operands in floating-point expressions can alter results and should not be treated as automatically bit-preserving.
 
@@ -159,11 +155,9 @@ Canonicalization must be conservative around floating-point arithmetic. Reorderi
 
 Algebraic simplification rewrites obvious mathematical identities.
 
-Potentially safe examples:
+The implemented simplification is deliberately narrow: removal of redundant casts when source and target types are identical.
 
-- `x + 0 -> x` for integer arithmetic
-- `x * 1 -> x` for integer arithmetic
-- removal of redundant casts when source and target types are identical
+Potentially safe future examples include `x + 0 -> x` and `x * 1 -> x` for integer arithmetic.
 
 Floating-point identities require care because NaN, signed zero, infinity, and rounding can affect correctness. The numerical policy in [Verification](verification.md) governs which rewrites are permitted by default.
 
@@ -171,12 +165,16 @@ Floating-point identities require care because NaN, signed zero, infinity, and r
 
 Fusion analysis identifies operations that can legally share a kernel without materializing intermediate results in global memory.
 
-Initial fusion categories:
+Implemented fusion categories:
 
-- elementwise producer-consumer fusion
-- reduction epilogue fusion where legal
-- matmul epilogue fusion for simple pointwise operations
-- broadcast-aware elementwise chains
+- conservative linear elementwise producer-consumer chains with exact shape compatibility
+- simple matmul epilogue fusion for pointwise chains, including broadcast-compatible external epilogue operands
+
+Designed but not implemented categories:
+
+- reduction epilogue fusion
+- broadcast-aware tree fusion
+- multi-consumer fusion with controlled duplication
 
 Initial non-goals:
 
@@ -198,6 +196,8 @@ Fusion legality should consider:
 - layout compatibility
 - resource limits
 - determinism requirements
+
+A memory-placement directive participates in legality rather than being treated as a profitability hint. In particular, fusing across a producer would make that producer an intermediate register-resident value. A producer explicitly requiring non-register memory therefore blocks automatic fusion and makes user-required fusion contradictory unless the compiler can implement the requested placement.
 
 ### Fusion Profitability Inputs
 
@@ -231,7 +231,7 @@ The scheduler should not silently change user-specified tiling. If a tile is imp
 
 ## Diagnostics
 
-Diagnostics should be structured, stable, and user-centered.
+Diagnostics should be structured, stable, and user-centered. Implemented frontend, pass, and CUDA-lowering diagnostics carry a severity, stable code, message, optional node ID, and source provenance when the affected node has provenance. Shape, dtype, directive, and remediation information is included in diagnostic messages where applicable; separate structured remediation objects remain future work.
 
 A diagnostic should include:
 
@@ -255,7 +255,7 @@ Example classes:
 
 ## IR Snapshots and Diffs
 
-The compiler should optionally capture IR before and after each pass.
+The compiler can optionally capture IR before and after each pass through `CompileConfig::with_ir_snapshots(true)`. Captured snapshots live in the corresponding `PassReport`, and each report also exposes a deterministic structural diff when capture is enabled. Capture is disabled by default because snapshots can use significant memory for large graphs.
 
 Use cases:
 
@@ -264,16 +264,17 @@ Use cases:
 - explaining performance changes
 - future agentic analysis
 
-Snapshots should be controlled by configuration because they may use significant memory for large graphs.
-
-A diff should identify:
+A diff identifies:
 
 - added nodes
 - removed nodes
-- modified attributes
+- modified node attributes
+- added, removed, or retargeted outputs
 - changed fusion regions
 - changed schedule decisions
 - directive interactions
+
+Snapshot capture is in-memory only. Artifact serialization of snapshots and compact patch-style diffs remains future work.
 
 ## Determinism Rules
 
@@ -290,20 +291,27 @@ Benchmark-informed decisions may depend on measured performance in later phases,
 
 ## Pass Acceptance Criteria
 
-When implemented, the pass-control milestone is complete when:
+Initial implementation status:
 
 1. Passes run in explicit deterministic order.
-2. Every pass declares input/output invariants.
+2. Every pass declares input/output layers and invariants.
 3. Validation can run after every pass.
 4. Transformation decisions produce structured reports.
 5. User constraints override compiler profitability decisions.
 6. Contradictory directives produce diagnostics.
-7. IR snapshots can be emitted for debugging.
+7. Optional IR snapshots and structural diffs can be emitted for debugging.
 8. Identical input and configuration produce identical pass reports and output IR.
+
+Not yet complete against the broader design: pass timing metrics, pass-specific configuration, artifact serialization for snapshots, richer hardware resource modeling, reduction epilogue fusion, and broadcast-aware tree fusion.
+
+## Resolved Initial Choices
+
+- Pass reports live in a separate report object with stable node references rather than inline IR side tables.
+- Canonicalization and algebraic simplification are separate passes with explicit ordering.
+- Fusion analysis constructs explicit regions and post-pass validation checks their structure.
+- Resource-limit failures are hard errors when user constraints cannot be satisfied. Conservative fallback remains allowed only when no user constraint requires the impossible choice and the fallback is deterministic and reported.
 
 ## Open Questions
 
-- Should pass reports be stored inline in IR side tables or in a separate report object? Initial recommendation: separate report object with stable node references.
-- Should canonicalization and algebraic simplification be one pass or separate passes? Initial recommendation: separate passes with explicit ordering.
-- Should fusion analysis construct regions directly or only annotate candidate groups? Initial recommendation: construct explicit candidate regions, then validate them.
-- Should resource-limit failures be warnings or hard errors? Initial recommendation: hard errors when user constraints cannot be satisfied; otherwise fallback may be allowed if deterministic and reported.
+- Should pass timing be recorded in deterministic transformation reports, or in a separate explicitly nondeterministic observability side channel?
+- Which hardware resource limits should be target-independent schedule constraints versus backend-specific lowering constraints?

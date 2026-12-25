@@ -1,4 +1,4 @@
-use crate::ir::{CompilerIr, Diagnostic, Directive};
+use crate::ir::{CompilerIr, Diagnostic, Directive, Op};
 use crate::passes::{
     DecisionOutcome, IrLayer, Pass, PassContract, PassReport, TransformationDecision,
 };
@@ -13,6 +13,7 @@ impl Pass for DirectiveResolution {
             name: "directive-resolution",
             input_layer: IrLayer::HighLevelTensor,
             output_layer: IrLayer::HighLevelTensor,
+            dependencies: &["canonicalization", "algebraic-simplification"],
             required_invariants: &["valid canonical high-level tensor IR"],
             guaranteed_invariants: &[
                 "duplicate directives are normalized deterministically",
@@ -22,15 +23,29 @@ impl Pass for DirectiveResolution {
             modifies_numerics: false,
             observes_user_directives: true,
             required: true,
+            report_outcomes: &[DecisionOutcome::AppliedCanonicalization],
         }
     }
 
     fn run(&self, ir: &mut CompilerIr, report: &mut PassReport) -> Result<(), Vec<Diagnostic>> {
         let fuse_group_sizes = fuse_group_sizes(ir);
+        let input_nodes = ir
+            .nodes
+            .iter()
+            .filter(|node| matches!(node.op, Op::Input { .. }))
+            .map(|node| node.id)
+            .collect::<BTreeSet<_>>();
         let mut diagnostics = Vec::new();
 
         for (node, directives) in &mut ir.directives {
             validate_directives(*node, directives, &fuse_group_sizes, &mut diagnostics);
+            if input_nodes.contains(node) && !directives.is_empty() {
+                diagnostics.push(Diagnostic::error(
+                    "unsupported_directive_target",
+                    "optimization directives on input nodes are not implemented because inputs do not have computation schedules",
+                    Some(*node),
+                ));
+            }
 
             let original = directives.clone();
             directives.sort();

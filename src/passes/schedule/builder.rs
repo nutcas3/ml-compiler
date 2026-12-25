@@ -1,101 +1,19 @@
+use super::heuristics::{boundary_handling, default_tile_sizes, is_graph_output, node_at};
 use crate::ir::{
-    BoundaryHandling, CompilerIr, Diagnostic, Dim, Directive, MemorySpace, Node, NodeId, Op,
-    Schedule, ScheduleId, ScheduleTarget, Synchronization,
+    CompilerIr, Diagnostic, Directive, MemorySpace, NodeId, Schedule, ScheduleId, ScheduleTarget,
+    Synchronization,
 };
-use crate::passes::{
-    DecisionOutcome, IrLayer, Pass, PassContract, PassReport, TransformationDecision,
-};
+use crate::passes::{DecisionOutcome, PassReport, TransformationDecision};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Derives initial loop, tiling, and memory-placement metadata for executable operations.
-pub(crate) struct ScheduleAnalysis;
+pub(super) type TileRequests = Vec<(NodeId, Vec<usize>)>;
+pub(super) type MemoryRequests = BTreeMap<NodeId, MemorySpace>;
 
-type TileRequests = Vec<(NodeId, Vec<usize>)>;
-type MemoryRequests = BTreeMap<NodeId, MemorySpace>;
-
-impl Pass for ScheduleAnalysis {
-    fn contract(&self) -> PassContract {
-        PassContract {
-            name: "schedule-analysis",
-            input_layer: IrLayer::HighLevelTensor,
-            output_layer: IrLayer::Schedule,
-            required_invariants: &[
-                "valid high-level tensor IR",
-                "fusion regions are explicit and disjoint",
-                "user directives have been resolved",
-            ],
-            guaranteed_invariants: &[
-                "every non-input computation has exactly one schedule",
-                "fused region members share one schedule",
-                "user tile and memory directives are preserved or diagnosed",
-            ],
-            modifies_semantics: false,
-            modifies_numerics: false,
-            observes_user_directives: true,
-            required: true,
-        }
-    }
-
-    fn run(&self, ir: &mut CompilerIr, report: &mut PassReport) -> Result<(), Vec<Diagnostic>> {
-        ir.schedules.clear();
-        let mut diagnostics = Vec::new();
-        let mut schedules = Vec::new();
-        let mut scheduled_nodes = BTreeSet::new();
-
-        for region in ir.fusion_regions().to_vec() {
-            for node in region.nodes() {
-                scheduled_nodes.insert(*node);
-            }
-            match build_schedule(
-                ir,
-                ScheduleId::new(schedules.len()),
-                ScheduleTarget::Region(region.id()),
-                region.nodes().to_vec(),
-                true,
-            ) {
-                Ok((schedule, user_controlled)) => {
-                    report_schedule(report, &schedule, user_controlled);
-                    schedules.push(schedule);
-                }
-                Err(mut errors) => diagnostics.append(&mut errors),
-            }
-        }
-
-        for node in &ir.nodes {
-            if matches!(node.op, Op::Input { .. }) || scheduled_nodes.contains(&node.id) {
-                continue;
-            }
-            let elementwise = matches!(node.op, Op::Unary { .. } | Op::Binary { .. });
-            match build_schedule(
-                ir,
-                ScheduleId::new(schedules.len()),
-                ScheduleTarget::Node(node.id),
-                vec![node.id],
-                elementwise,
-            ) {
-                Ok((schedule, user_controlled)) => {
-                    report_schedule(report, &schedule, user_controlled);
-                    schedules.push(schedule);
-                }
-                Err(mut errors) => diagnostics.append(&mut errors),
-            }
-        }
-
-        if diagnostics.is_empty() {
-            ir.schedules = schedules;
-            Ok(())
-        } else {
-            Err(diagnostics)
-        }
-    }
-}
-
-fn build_schedule(
+pub(super) fn build_schedule(
     ir: &CompilerIr,
     id: ScheduleId,
     target: ScheduleTarget,
     nodes: Vec<NodeId>,
-    elementwise: bool,
 ) -> Result<(Schedule, bool), Vec<Diagnostic>> {
     let output_node = node_at(ir, nodes[nodes.len() - 1]);
     let shape = &output_node.ty.shape;
@@ -106,11 +24,7 @@ fn build_schedule(
     let memory_placements = memory_placements(ir, &nodes, &memory_requests)?;
 
     let loop_order = (0..rank).collect::<Vec<_>>();
-    let parallel_axes = if elementwise && rank > 0 {
-        vec![rank - 1]
-    } else {
-        Vec::new()
-    };
+    let parallel_axes = (0..rank).collect::<Vec<_>>();
     let synchronization = if memory_placements
         .values()
         .any(|space| *space == MemorySpace::Shared)
@@ -156,7 +70,10 @@ fn build_schedule(
     ))
 }
 
-fn schedule_directives(ir: &CompilerIr, nodes: &[NodeId]) -> (TileRequests, MemoryRequests) {
+pub(super) fn schedule_directives(
+    ir: &CompilerIr,
+    nodes: &[NodeId],
+) -> (TileRequests, MemoryRequests) {
     let mut tile_requests = Vec::new();
     let mut memory_requests = BTreeMap::new();
     for node in nodes {
@@ -175,7 +92,7 @@ fn schedule_directives(ir: &CompilerIr, nodes: &[NodeId]) -> (TileRequests, Memo
     (tile_requests, memory_requests)
 }
 
-fn validate_tiles(
+pub(super) fn validate_tiles(
     tile_requests: &[(NodeId, Vec<usize>)],
     rank: usize,
 ) -> Result<Option<&Vec<usize>>, Vec<Diagnostic>> {
@@ -189,6 +106,13 @@ fn validate_tiles(
                     "tile directive has {} dimensions but the scheduled output has rank {rank}",
                     sizes.len()
                 ),
+                Some(*node),
+            ));
+        }
+        if sizes.contains(&0) {
+            diagnostics.push(Diagnostic::error(
+                "invalid_tile_shape",
+                "tile dimensions must be greater than zero",
                 Some(*node),
             ));
         }
@@ -216,7 +140,7 @@ fn validate_tiles(
     }
 }
 
-fn memory_placements(
+pub(super) fn memory_placements(
     ir: &CompilerIr,
     nodes: &[NodeId],
     memory_requests: &MemoryRequests,
@@ -248,7 +172,7 @@ fn memory_placements(
     }
 }
 
-fn report_schedule(report: &mut PassReport, schedule: &Schedule, user_controlled: bool) {
+pub(super) fn report_schedule(report: &mut PassReport, schedule: &Schedule, user_controlled: bool) {
     let outcome = if user_controlled {
         DecisionOutcome::AppliedUserRequired
     } else {
@@ -265,31 +189,4 @@ fn report_schedule(report: &mut PassReport, schedule: &Schedule, user_controlled
         reason,
         schedule.nodes().to_vec(),
     ));
-}
-
-fn default_tile_sizes(shape: &[Dim]) -> Vec<usize> {
-    shape
-        .iter()
-        .map(|dim| dim.as_const().map_or(128, |extent| extent.clamp(1, 128)))
-        .collect()
-}
-
-fn boundary_handling(shape: &[Dim], tile_sizes: &[usize]) -> BoundaryHandling {
-    let exact = shape.iter().zip(tile_sizes).all(|(dim, tile)| {
-        dim.as_const()
-            .is_some_and(|extent| *tile != 0 && extent % *tile == 0)
-    });
-    if exact {
-        BoundaryHandling::Exact
-    } else {
-        BoundaryHandling::Predicated
-    }
-}
-
-fn is_graph_output(ir: &CompilerIr, node: NodeId) -> bool {
-    ir.outputs.iter().any(|(_, output)| *output == node)
-}
-
-fn node_at(ir: &CompilerIr, id: NodeId) -> &Node {
-    &ir.nodes[id.index()]
 }

@@ -99,9 +99,10 @@ fn shared_memory_placement_controls_synchronization_and_estimate() {
     graph.output("y", &b);
 
     let compilation = compile_graph(&graph);
+    assert_eq!(compilation.ir().schedules().len(), 2);
     let schedule = &compilation.ir().schedules()[0];
     assert_eq!(schedule.memory_placements()[&a.id()], MemorySpace::Shared);
-    assert_eq!(schedule.memory_placements()[&b.id()], MemorySpace::Global);
+    assert!(!schedule.memory_placements().contains_key(&b.id()));
     assert_eq!(schedule.synchronization(), Synchronization::BlockWide);
     assert_eq!(schedule.shared_memory_estimate_bytes(), 16);
 }
@@ -147,6 +148,93 @@ fn unfused_matmul_gets_conservative_node_schedule() {
     let schedule = &compilation.ir().schedules()[0];
     assert!(matches!(schedule.target(), ScheduleTarget::Node(_)));
     assert_eq!(schedule.nodes(), &[y.id()]);
-    assert_eq!(schedule.parallel_axes(), &[] as &[usize]);
+    assert_eq!(schedule.parallel_axes(), &[0, 1]);
     assert_eq!(schedule.memory_placements()[&y.id()], MemorySpace::Global);
+}
+
+#[test]
+fn schedules_are_in_topological_kernel_launch_order() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [2, 2]);
+    let w = graph.input::<f32, _>("w", [2, 2]);
+    let z = x.matmul(&w);
+    let a = z.relu();
+    let b = a.exp();
+    graph.output("y", &b);
+
+    let compilation = compile_graph(&graph);
+    assert_eq!(compilation.ir().schedules().len(), 1);
+    assert!(matches!(
+        compilation.ir().schedules()[0].target(),
+        ScheduleTarget::Region(_)
+    ));
+    assert_eq!(
+        compilation.ir().schedules()[0].nodes(),
+        &[z.id(), a.id(), b.id()]
+    );
+    assert_eq!(compilation.ir().schedules()[0].parallel_axes(), &[0, 1]);
+    assert_eq!(
+        compilation.ir().schedules()[0].memory_placements()[&z.id()],
+        MemorySpace::Register
+    );
+    assert_eq!(
+        compilation.ir().schedules()[0].memory_placements()[&b.id()],
+        MemorySpace::Global
+    );
+}
+
+#[test]
+fn no_fuse_preserves_topological_kernel_launch_order() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [2, 2]);
+    let w = graph.input::<f32, _>("w", [2, 2]);
+    let z = x.matmul(&w);
+    let a = z.relu().no_fuse();
+    let b = a.exp();
+    graph.output("y", &b);
+
+    let compilation = compile_graph(&graph);
+    assert_eq!(compilation.ir().schedules().len(), 3);
+    assert_eq!(compilation.ir().schedules()[0].nodes(), &[z.id()]);
+    assert_eq!(compilation.ir().schedules()[1].nodes(), &[a.id()]);
+    assert_eq!(compilation.ir().schedules()[2].nodes(), &[b.id()]);
+}
+
+#[test]
+fn zero_tile_dimensions_are_rejected() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [4]);
+    let y = x.relu().tile(&[0]);
+    graph.output("y", &y);
+
+    let error = compile(&graph, &CompileConfig::new()).unwrap_err();
+    let ml_compiler::CompileError::Validation(error) = error;
+    assert!(
+        error
+            .diagnostics()
+            .iter()
+            .any(|diagnostic| diagnostic.code == "invalid_tile_directive")
+    );
+}
+
+#[test]
+fn fused_kernel_schedules_wait_for_independent_operand_producers() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [2, 3]);
+    let w = graph.input::<f32, _>("w", [3, 4]);
+    let z = x.matmul(&w);
+    let bias_input = graph.input::<f32, _>("bias_input", [4]);
+    let bias_a = bias_input.relu();
+    let bias = bias_a.exp();
+    let y = z.add(&bias).relu();
+    graph.output("y", &y);
+
+    let compilation = compile_graph(&graph);
+    assert_eq!(compilation.ir().schedules().len(), 2);
+    assert_eq!(
+        compilation.ir().schedules()[0].nodes(),
+        &[bias_a.id(), bias.id()]
+    );
+    assert!(compilation.ir().schedules()[1].nodes().contains(&z.id()));
+    assert!(compilation.ir().schedules()[1].nodes().contains(&y.id()));
 }

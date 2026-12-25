@@ -28,12 +28,15 @@ impl fmt::Display for RegionId {
 pub enum FusionKind {
     /// A linear chain of elementwise operations with identical output shapes.
     ElementwiseChain,
+    /// A matmul followed by a linear pointwise epilogue chain.
+    MatmulEpilogue,
 }
 
 impl fmt::Display for FusionKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             FusionKind::ElementwiseChain => f.write_str("elementwise_chain"),
+            FusionKind::MatmulEpilogue => f.write_str("matmul_epilogue"),
         }
     }
 }

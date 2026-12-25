@@ -2,9 +2,9 @@
 //!
 //! The crate currently provides a small embedded Rust DSL, a deterministic
 //! arena-based tensor IR, validation diagnostics, a CPU reference interpreter,
-//! deterministic optimization passes, explicit fusion regions, and initial
-//! schedule metadata. CUDA code generation is designed in the project
-//! documentation but is not implemented yet.
+//! deterministic optimization passes, explicit fusion regions, schedule
+//! metadata, and correctness-first CUDA C++ source generation. GPU runtime
+//! execution and benchmarking are future phases.
 //!
 //! # Example
 //!
@@ -35,12 +35,17 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod backend;
 mod compiler;
 mod dsl;
 mod interp;
 mod ir;
 mod passes;
 
+pub use backend::cuda::{
+    CudaArtifact, CudaConfig, CudaError, CudaKernel, CudaKernelKind, CudaModule, NvccCompilation,
+    NvccOptions, NvccOutputKind, compile_cuda_with_nvcc, generate_cuda, lower_cuda,
+};
 pub use compiler::{Compilation, CompileConfig, CompileError, compile};
 pub use dsl::{DtypeOf, Graph, Tensor};
 pub use interp::{InterpretError, RuntimeError, TensorData, TensorDataError, Value, interpret};
@@ -51,4 +56,6 @@ pub use ir::{
     ValidationError,
 };
 
-pub use passes::{DecisionOutcome, IrLayer, PassContract, PassReport, TransformationDecision};
+pub use passes::{
+    DecisionOutcome, IrChange, IrDiff, IrLayer, PassContract, PassReport, TransformationDecision,
+};

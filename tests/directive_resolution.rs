@@ -34,11 +34,16 @@ fn no_fuse_conflicts_with_multi_node_required_fusion_group() {
     graph.output("z", &z);
 
     let CompileError::Validation(error) = compile_error(&graph);
+    let diagnostic = error
+        .diagnostics()
+        .iter()
+        .find(|diagnostic| diagnostic.code == "conflicting_fuse_directives")
+        .unwrap();
+    assert!(diagnostic.provenance.is_some());
     assert!(
-        error
-            .diagnostics()
-            .iter()
-            .any(|diagnostic| diagnostic.code == "conflicting_fuse_directives")
+        diagnostic
+            .to_string()
+            .contains("tests/directive_resolution.rs")
     );
 }
 
@@ -105,4 +110,22 @@ fn singleton_fuse_group_does_not_conflict_with_no_fuse() {
     graph.output("y", &y);
 
     compile(&graph, &CompileConfig::new()).unwrap();
+}
+
+#[test]
+fn directives_on_inputs_are_diagnosed_instead_of_ignored() {
+    let graph = Graph::new();
+    let x = graph
+        .input::<f32, _>("x", [4])
+        .memory_space(MemorySpace::Constant);
+    let y = x.relu();
+    graph.output("y", &y);
+
+    let CompileError::Validation(error) = compile(&graph, &CompileConfig::new()).unwrap_err();
+    assert!(
+        error
+            .diagnostics()
+            .iter()
+            .any(|diagnostic| diagnostic.code == "unsupported_directive_target")
+    );
 }
