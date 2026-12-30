@@ -110,7 +110,7 @@ The implemented frontend includes:
 - elementwise add, subtract, multiply, and divide
 - `f32` unary negate, exp, log, sqrt, tanh, sigmoid, and ReLU
 - rank-2 `f32` matmul
-- sum and mean reductions over explicit axes, plus mean over all axes
+- sum, mean, max, and min reductions over explicit axes, plus mean over all axes
 - broadcast-to
 - reshape
 - transpose/permutation

@@ -58,6 +58,24 @@ impl<T: DtypeOf> Tensor<T> {
         self.reduce(ReduceOp::Mean, axes, false, provenance())
     }
 
+    /// Computes a maximum reduction over the supplied axes.
+    ///
+    /// For `f32` inputs, NaN elements are ignored, matching `f32::max` in the
+    /// reference interpreter and `fmaxf` in generated CUDA.
+    #[track_caller]
+    pub fn max_axes(&self, axes: &[usize]) -> Tensor<T> {
+        self.reduce(ReduceOp::Max, axes, false, provenance())
+    }
+
+    /// Computes a minimum reduction over the supplied axes.
+    ///
+    /// For `f32` inputs, NaN elements are ignored, matching `f32::min` in the
+    /// reference interpreter and `fminf` in generated CUDA.
+    #[track_caller]
+    pub fn min_axes(&self, axes: &[usize]) -> Tensor<T> {
+        self.reduce(ReduceOp::Min, axes, false, provenance())
+    }
+
     /// Computes the mean over all tensor axes.
     #[track_caller]
     pub fn mean_all(&self) -> Tensor<T> {

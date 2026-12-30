@@ -272,3 +272,88 @@ fn provenance_points_to_user_construction_site() {
     assert!(relu_provenance.file.ends_with("tests/basic.rs"));
     assert!(relu_provenance.line > input_provenance.line);
 }
+
+#[test]
+fn max_and_min_reductions_interpret_f32_over_axes() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [2, 3]);
+    graph.output("row_max", &x.max_axes(&[1]));
+    graph.output("col_min", &x.min_axes(&[0]));
+    graph.output("all_max", &x.max_axes(&[0, 1]));
+    graph.validate().unwrap();
+
+    let values = inputs(vec![(
+        "x",
+        Value::f32(vec![2, 3], vec![1.0, -4.0, 3.0, -2.0, 5.0, 0.5]).unwrap(),
+    )]);
+    let outputs = interpret(&graph, &values).unwrap();
+    let f32_output = |name: &str| {
+        let Value::F32(tensor) = single_output(outputs.clone(), name) else {
+            panic!("expected f32 output {name}")
+        };
+        (tensor.shape().to_vec(), tensor.data().to_vec())
+    };
+    assert_eq!(f32_output("row_max"), (vec![2], vec![3.0, 5.0]));
+    assert_eq!(f32_output("col_min"), (vec![3], vec![-2.0, -4.0, 0.5]));
+    assert_eq!(f32_output("all_max"), (vec![], vec![5.0]));
+}
+
+#[test]
+fn max_and_min_reductions_interpret_i32_at_type_extremes() {
+    let graph = Graph::new();
+    let x = graph.input::<i32, _>("x", [2, 2]);
+    graph.output("max", &x.max_axes(&[1]));
+    graph.output("min", &x.min_axes(&[1]));
+    graph.validate().unwrap();
+
+    let values = inputs(vec![(
+        "x",
+        Value::i32(vec![2, 2], vec![i32::MIN, i32::MIN, i32::MAX, 7]).unwrap(),
+    )]);
+    let outputs = interpret(&graph, &values).unwrap();
+    let Value::I32(max) = single_output(outputs.clone(), "max") else {
+        panic!("expected i32 max output")
+    };
+    let Value::I32(min) = single_output(outputs, "min") else {
+        panic!("expected i32 min output")
+    };
+    assert_eq!(max.data(), vec![i32::MIN, i32::MAX]);
+    assert_eq!(min.data(), vec![i32::MIN, 7]);
+}
+
+#[test]
+fn f32_max_and_min_reductions_ignore_nan_elements() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [2, 2]);
+    graph.output("max", &x.max_axes(&[1]));
+    graph.output("min", &x.min_axes(&[1]));
+
+    let values = inputs(vec![(
+        "x",
+        Value::f32(vec![2, 2], vec![f32::NAN, 2.0, f32::NAN, f32::NAN]).unwrap(),
+    )]);
+    let outputs = interpret(&graph, &values).unwrap();
+    let Value::F32(max) = single_output(outputs.clone(), "max") else {
+        panic!("expected f32 max output")
+    };
+    let Value::F32(min) = single_output(outputs, "min") else {
+        panic!("expected f32 min output")
+    };
+    assert_eq!(max.data(), vec![2.0, f32::NEG_INFINITY]);
+    assert_eq!(min.data(), vec![2.0, f32::INFINITY]);
+}
+
+#[test]
+fn max_reduction_of_bool_reports_dtype_diagnostic() {
+    let graph = Graph::new();
+    let x = graph.input::<bool, _>("x", [2, 2]);
+    graph.output("y", &x.max_axes(&[0]));
+
+    let diagnostics = graph.validate().unwrap_err();
+    assert!(
+        diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.code == "invalid_reduce_dtype"),
+        "expected reduce dtype diagnostic, got {diagnostics:?}"
+    );
+}
