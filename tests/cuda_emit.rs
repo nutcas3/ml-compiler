@@ -326,3 +326,18 @@ fn scalar_broadcast_operand_reads_element_zero() {
     assert!(source.contains("mlc_tensor_0[0]"));
     assert!(source.contains("mlc_tensor_1[mlc_linear]"));
 }
+
+#[test]
+fn max_and_min_reductions_emit_identity_initialised_accumulators() {
+    let graph = Graph::new();
+    let x = graph.input::<f32, _>("x", [2, 3]);
+    let n = graph.input::<i32, _>("n", [2, 3]);
+    graph.output("x_max", &x.max_axes(&[1]));
+    graph.output("n_min", &n.min_axes(&[1]));
+
+    let source = cuda_source(&graph);
+    assert!(source.contains("-INFINITY"));
+    assert!(source.contains("mlc_acc = fmaxf(mlc_acc, "));
+    assert!(source.contains("INT_MAX"));
+    assert!(source.contains("mlc_acc = mlc_acc < "));
+}
